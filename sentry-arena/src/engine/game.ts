@@ -11,11 +11,35 @@ import type {
   GameConfig,
   BotState,
   PlayerState,
-  PowerUpType,
-  Rect,
 } from './types.js';
 
 import { InputManager } from './input.js';
+import { clampToBounds, resolveWallCollision } from './movement.js';
+import {
+  calculateBulletVelocity,
+  updateBullet,
+  bulletHitsBot,
+  bulletHitsPlayer,
+  applyDamageToBot,
+  applyDamageToPlayer,
+  isGameOver,
+  updateHighScore,
+} from './gameLogic.js';
+import {
+  spawnBotAI,
+  updateBotAI,
+  createBotBullet,
+  DEFAULT_BOT_AI_CONFIG,
+  type BotAIConfig,
+} from './botAI.js';
+import {
+  POWERUP_CONFIGS,
+  spawnPowerUp as spawnPowerUpData,
+  checkPowerUpCollision,
+  applyPowerUpEffect,
+  updatePowerUpLifetime,
+  isPowerUpExpired,
+} from './powerUps.js';
 import { CanvasRenderer } from './renderer.js';
 import { ObjectPool } from './pool.js';
 import { ParticleSystem } from './particles.js';
@@ -51,20 +75,15 @@ export const DEFAULT_CONFIG: GameConfig = {
   bulletPoolSize: 50,
 };
 
-// ─── Power-up configs ────────────────────────────────────────────────────────
+// ─── Bot AI tuning ───────────────────────────────────────────────────────────
 
-const POWERUP_CONFIGS: Record<PowerUpType, { color: string; label: string; duration: number }> = {
-  speed: { color: '#00ffff', label: 'SPD', duration: 8 },
-  shield: { color: '#00ff00', label: 'SHD', duration: 6 },
-  multiShot: { color: '#ffff00', label: 'MST', duration: 10 },
-  health: { color: '#ff4444', label: 'HP', duration: 0 },
-};
-
-// ─── Simple AABB collision ───────────────────────────────────────────────────
-
-function aabbOverlap(a: Rect, b: Rect): boolean {
-  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-}
+/** Bots chase inside this range and strafe/attack inside the closer one. */
+const BOT_CHASE_RANGE = 300;
+const BOT_ATTACK_RANGE = 150;
+const BOT_SIZE = 20;
+/** Random aim spread (radians) applied to enemy shots. */
+const BOT_AIM_SPREAD = 0.2;
+const BULLET_MAX_LIFETIME = 3;
 
 // ─── Entity factories ────────────────────────────────────────────────────────
 
@@ -282,12 +301,25 @@ export class Game {
   }
 
   private spawnBot(enemySpawn: SpawnPoint | null): void {
+    const spawned = spawnBotAI(
+      this.config.canvasWidth,
+      this.config.canvasHeight,
+      this.config.botHealth,
+      this.config.botSpeed,
+      this.config.botDamage,
+      this.config.botFireRate,
+      this.config.botDifficulty,
+      this.walls,
+      this.bots.map(b => b.position)
+    );
+
     const bot: GameEntity = {
       id: `bot_${Date.now()}_${Math.random()}`,
-      position: { x: 0, y: 0 },
-      velocity: { x: 0, y: 0 },
-      size: { width: 20, height: 20 },
-      rotation: 0,
+      // Place at enemy spawn point if given, otherwise at the AI module's valid random position
+      position: enemySpawn ? { x: enemySpawn.x, y: enemySpawn.y } : spawned.position,
+      velocity: spawned.velocity,
+      size: { width: BOT_SIZE, height: BOT_SIZE },
+      rotation: spawned.rotation,
       visible: true,
       layer: 0,
       update: () => {},
@@ -295,48 +327,36 @@ export class Game {
     };
 
     const state: BotState = {
-      health: this.config.botHealth,
-      maxHealth: this.config.botHealth,
-      speed: this.config.botSpeed * (0.8 + this.config.botDifficulty * 0.4),
-      damage: this.config.botDamage,
-      fireRate: this.config.botFireRate * (1.2 - this.config.botDifficulty * 0.4),
-      lastFireTime: 0,
-      state: 'patrol',
+      health: spawned.health,
+      maxHealth: spawned.maxHealth,
+      speed: spawned.speed,
+      damage: spawned.damage,
+      fireRate: spawned.fireRate,
+      lastFireTime: spawned.lastFireTime,
+      state: spawned.state,
+      // Left null so the AI module picks a wall-free patrol target on the first update
       patrolTarget: null,
       targetEntity: null,
     };
-
-    // Place at enemy spawn point or random position
-    if (enemySpawn) {
-      bot.position.x = enemySpawn.x;
-      bot.position.y = enemySpawn.y;
-    } else {
-      bot.position.x = 100 + Math.random() * (this.config.canvasWidth - 200);
-      bot.position.y = 100 + Math.random() * (this.config.canvasHeight - 200);
-    }
 
     this.bots.push(bot);
     this.botStates.push(state);
   }
 
   private spawnPowerUp(): void {
-    const types: PowerUpType[] = ['speed', 'shield', 'multiShot', 'health'];
-    const type = types[Math.floor(Math.random() * types.length)];
+    const data = spawnPowerUpData(this.config.canvasWidth, this.config.canvasHeight, this.walls);
 
     const powerUp: PowerUp = {
       id: `powerup_${Date.now()}_${Math.random()}`,
-      position: {
-        x: 50 + Math.random() * (this.config.canvasWidth - 100),
-        y: 50 + Math.random() * (this.config.canvasHeight - 100),
-      },
+      position: data.position,
       velocity: { x: 0, y: 0 },
       size: { width: 20, height: 20 },
       rotation: 0,
       visible: true,
       layer: 3,
-      type,
-      lifetime: 30,
-      maxLifetime: 30,
+      type: data.type,
+      lifetime: data.lifetime,
+      maxLifetime: data.maxLifetime,
       update: () => {},
       render: () => {},
     };
@@ -344,22 +364,50 @@ export class Game {
     this.powerUps.push(powerUp);
   }
 
-  private spawnBullet(from: Vec2, angle: number, owner: 'player' | 'enemy', damage: number): Bullet {
+  /** Take a bullet from the pool and add it to the active list. */
+  private addBullet(position: Vec2, velocity: Vec2, rotation: number, owner: 'player' | 'enemy', damage: number, maxLifetime: number): Bullet {
     const bullet = this.bulletPool.acquire();
     bullet.id = `bullet_${Date.now()}_${Math.random()}`;
-    bullet.position = { x: from.x, y: from.y };
-    bullet.velocity = {
-      x: Math.cos(angle) * this.config.bulletSpeed,
-      y: Math.sin(angle) * this.config.bulletSpeed,
-    };
-    bullet.rotation = angle;
+    bullet.position = { x: position.x, y: position.y };
+    bullet.velocity = velocity;
+    bullet.rotation = rotation;
     bullet.damage = damage;
     bullet.owner = owner;
     bullet.lifetime = 0;
-    bullet.maxLifetime = 3;
+    bullet.maxLifetime = maxLifetime;
     bullet.visible = true;
     this.bullets.push(bullet);
     return bullet;
+  }
+
+  private spawnPlayerBullet(from: Vec2, angle: number, damage: number): Bullet {
+    const velocity = calculateBulletVelocity(angle, this.config.bulletSpeed);
+    return this.addBullet(from, velocity, angle, 'player', damage, BULLET_MAX_LIFETIME);
+  }
+
+  private spawnBotBullet(bot: GameEntity, damage: number): Bullet {
+    const angle = bot.rotation + (Math.random() - 0.5) * BOT_AIM_SPREAD;
+    const shot = createBotBullet(bot.position, angle, this.config.bulletSpeed, damage, BULLET_MAX_LIFETIME);
+    return this.addBullet(shot.position, shot.velocity, angle, shot.owner, shot.damage, shot.maxLifetime);
+  }
+
+  /** Bot AI config derived from the game config and a bot's difficulty-scaled speed. */
+  private getBotAIConfig(speed: number): BotAIConfig {
+    return {
+      ...DEFAULT_BOT_AI_CONFIG,
+      botSize: { width: BOT_SIZE, height: BOT_SIZE },
+      canvasWidth: this.config.canvasWidth,
+      canvasHeight: this.config.canvasHeight,
+      chaseRange: BOT_CHASE_RANGE,
+      attackRange: BOT_ATTACK_RANGE,
+      patrolSpeed: speed,
+      chaseSpeed: speed,
+      attackSpeed: speed,
+      bulletSpeed: this.config.bulletSpeed,
+      bulletDamage: this.config.botDamage,
+      bulletMaxLifetime: BULLET_MAX_LIFETIME,
+      tileSize: this.config.tileSize,
+    };
   }
 
   // ─── Game loop ───────────────────────────────────────────────────────────
@@ -634,13 +682,9 @@ export class Game {
     this.player.position.x += this.player.velocity.x * dt;
     this.player.position.y += this.player.velocity.y * dt;
 
-    // Clamp to canvas bounds
-    const halfSize = this.player.size.width / 2;
-    this.player.position.x = Math.max(halfSize, Math.min(this.config.canvasWidth - halfSize, this.player.position.x));
-    this.player.position.y = Math.max(halfSize, Math.min(this.config.canvasHeight - halfSize, this.player.position.y));
-
-    // Wall collision
-    this.resolveWallCollision(this.player);
+    // Clamp to canvas bounds, then resolve wall collision
+    this.player.position = clampToBounds(this.player.position, this.player.size, this.config.canvasWidth, this.config.canvasHeight);
+    this.player.position = resolveWallCollision(this.player.position, this.player.size, this.walls);
 
     // Aim toward mouse
     this.player.rotation = Math.atan2(
@@ -658,22 +702,12 @@ export class Game {
         if (this.playerState.multiShotActive) {
           // Multi-shot: fire 3 bullets spread
           for (let i = -1; i <= 1; i++) {
-            this.spawnBullet(
-              { x: this.player.position.x, y: this.player.position.y },
-              angle + i * 0.15,
-              'player',
-              this.playerState.damage
-            );
+            this.spawnPlayerBullet(this.player.position, angle + i * 0.15, this.playerState.damage);
             this.shotsFired++;
           }
           this.particleSystem.spawn('muzzleFlash', this.player.position.x, this.player.position.y, 5, 40);
         } else {
-          this.spawnBullet(
-            { x: this.player.position.x, y: this.player.position.y },
-            angle,
-            'player',
-            this.playerState.damage
-          );
+          this.spawnPlayerBullet(this.player.position, angle, this.playerState.damage);
           this.shotsFired++;
           this.particleSystem.spawn('muzzleFlash', this.player.position.x, this.player.position.y, 3, 40);
         }
@@ -697,79 +731,34 @@ export class Game {
     }
   }
 
-  private resolveWallCollision(entity: GameEntity): void {
-    const halfW = entity.size.width / 2;
-    const halfH = entity.size.height / 2;
-
-    for (const wall of this.walls) {
-      const entityRect: Rect = {
-        x: entity.position.x - halfW,
-        y: entity.position.y - halfH,
-        width: entity.size.width,
-        height: entity.size.height,
-      };
-
-      if (aabbOverlap(entityRect, wall)) {
-        // Push entity out of wall
-        const overlapLeft = (entity.position.x + halfW) - wall.x;
-        const overlapRight = (wall.x + wall.width) - (entity.position.x - halfW);
-        const overlapTop = (entity.position.y + halfH) - wall.y;
-        const overlapBottom = (wall.y + wall.height) - (entity.position.y - halfH);
-
-        const minOverlap = Math.min(overlapLeft, overlapRight, overlapTop, overlapBottom);
-
-        if (minOverlap === overlapLeft) {
-          entity.position.x = wall.x - halfW;
-        } else if (minOverlap === overlapRight) {
-          entity.position.x = wall.x + wall.width + halfW;
-        } else if (minOverlap === overlapTop) {
-          entity.position.y = wall.y - halfH;
-        } else {
-          entity.position.y = wall.y + wall.height + halfH;
-        }
-      }
-    }
-  }
-
   private updateBullets(dt: number): void {
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const bullet = this.bullets[i];
-      bullet.lifetime += dt;
 
-      if (bullet.lifetime >= bullet.maxLifetime) {
+      if (bullet.lifetime + dt >= bullet.maxLifetime) {
         this.bulletPool.release(bullet);
         this.bullets.splice(i, 1);
         continue;
       }
 
-      bullet.position.x += bullet.velocity.x * dt;
-      bullet.position.y += bullet.velocity.y * dt;
+      const result = updateBullet(
+        bullet.position,
+        bullet.velocity,
+        bullet.lifetime,
+        bullet.maxLifetime,
+        dt,
+        this.walls,
+        this.config.canvasWidth,
+        this.config.canvasHeight
+      );
+      bullet.position = result.position;
+      bullet.lifetime = result.lifetime;
 
-      // Check wall collision
-      const bulletRect: Rect = {
-        x: bullet.position.x - 3,
-        y: bullet.position.y - 3,
-        width: 6,
-        height: 6,
-      };
-
-      let hitWall = false;
-      for (const wall of this.walls) {
-        if (aabbOverlap(bulletRect, wall)) {
-          hitWall = true;
-          this.particleSystem.spawn('bulletImpact', bullet.position.x, bullet.position.y, 5, 50);
-          break;
-        }
+      if (result.hitWall) {
+        this.particleSystem.spawn('bulletImpact', bullet.position.x, bullet.position.y, 5, 50);
       }
 
-      if (hitWall) {
-        this.bulletPool.release(bullet);
-        this.bullets.splice(i, 1);
-      }
-
-      // Check bounds
-      if (bullet.position.x < 0 || bullet.position.x > this.config.canvasWidth ||
-          bullet.position.y < 0 || bullet.position.y > this.config.canvasHeight) {
+      if (result.hitWall || result.outOfBounds) {
         this.bulletPool.release(bullet);
         this.bullets.splice(i, 1);
       }
@@ -782,104 +771,48 @@ export class Game {
       const botState = this.botStates[i];
       if (!botState) continue;
 
-      const distToPlayer = Math.sqrt(
-        (bot.position.x - this.player.position.x) ** 2 +
-        (bot.position.y - this.player.position.y) ** 2
+      // Occasionally drop the patrol target so bots blocked by walls pick a new one
+      if (botState.state === 'patrol' && Math.random() < 0.01) {
+        botState.patrolTarget = null;
+      }
+
+      // Delegate patrol/chase/attack state machine, movement and collision to the bot AI module
+      const now = performance.now() / 1000;
+      const result = updateBotAI(
+        {
+          position: bot.position,
+          velocity: bot.velocity,
+          rotation: bot.rotation,
+          health: botState.health,
+          maxHealth: botState.maxHealth,
+          speed: botState.speed,
+          damage: botState.damage,
+          fireRate: botState.fireRate,
+          lastFireTime: botState.lastFireTime,
+          state: botState.state,
+          patrolTarget: botState.patrolTarget,
+          targetEntity: botState.targetEntity ? botState.targetEntity.position : null,
+        },
+        this.player.position,
+        this.walls,
+        now,
+        this.getBotAIConfig(botState.speed),
+        dt
       );
 
-      // AI state machine
-      if (distToPlayer < 150) {
-        botState.state = 'attack';
-        botState.targetEntity = this.player;
-      } else if (distToPlayer < 300) {
-        botState.state = 'chase';
-        botState.targetEntity = this.player;
-      } else {
-        botState.state = 'patrol';
-        botState.targetEntity = null;
+      bot.position = result.position;
+      bot.velocity = result.velocity;
+      bot.rotation = result.rotation;
+      botState.state = result.state;
+      botState.patrolTarget = result.patrolTarget;
+      botState.lastFireTime = result.lastFireTime;
+      botState.targetEntity = result.state === 'patrol' ? null : this.player;
+
+      if (result.canShoot) {
+        this.spawnBotBullet(bot, botState.damage);
+        // Bot muzzle flash
+        this.particleSystem.spawn('muzzleFlash', bot.position.x, bot.position.y, 3, 30);
       }
-
-      if (botState.state === 'patrol') {
-        // Move toward patrol target
-        if (!botState.patrolTarget || Math.random() < 0.01) {
-          botState.patrolTarget = {
-            x: 50 + Math.random() * (this.config.canvasWidth - 100),
-            y: 50 + Math.random() * (this.config.canvasHeight - 100),
-          };
-        }
-
-        if (botState.patrolTarget) {
-          const dx = botState.patrolTarget.x - bot.position.x;
-          const dy = botState.patrolTarget.y - bot.position.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist > 5) {
-            bot.position.x += (dx / dist) * botState.speed * dt;
-            bot.position.y += (dy / dist) * botState.speed * dt;
-          }
-        }
-      } else if (botState.state === 'chase') {
-        if (botState.targetEntity) {
-          const dx = botState.targetEntity.position.x - bot.position.x;
-          const dy = botState.targetEntity.position.y - bot.position.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-
-          if (dist > 100) {
-            bot.position.x += (dx / dist) * botState.speed * dt;
-            bot.position.y += (dy / dist) * botState.speed * dt;
-          }
-
-          // Aim and shoot at player
-          bot.rotation = Math.atan2(dy, dx);
-          const now = performance.now() / 1000;
-          if (dist < 400 && now - botState.lastFireTime >= botState.fireRate) {
-            botState.lastFireTime = now;
-            this.spawnBullet(
-              { x: bot.position.x, y: bot.position.y },
-              bot.rotation + (Math.random() - 0.5) * 0.2, // Slight inaccuracy
-              'enemy',
-              botState.damage
-            );
-            // Bot muzzle flash
-            this.particleSystem.spawn('muzzleFlash', bot.position.x, bot.position.y, 3, 30);
-          }
-        }
-      } else if (botState.state === 'attack') {
-        if (botState.targetEntity) {
-          const dx = botState.targetEntity.position.x - bot.position.x;
-          const dy = botState.targetEntity.position.y - bot.position.y;
-
-          // Strafe while attacking
-          const strafeAngle = bot.rotation + Math.PI / 2;
-          const strafeSpeed = botState.speed * 0.5;
-          bot.position.x += Math.cos(strafeAngle) * strafeSpeed * dt;
-          bot.position.y += Math.sin(strafeAngle) * strafeSpeed * dt;
-
-          // Aim at player
-          bot.rotation = Math.atan2(dy, dx);
-
-          // Shoot at player
-          const now = performance.now() / 1000;
-          if (now - botState.lastFireTime >= botState.fireRate) {
-            botState.lastFireTime = now;
-            this.spawnBullet(
-              { x: bot.position.x, y: bot.position.y },
-              bot.rotation + (Math.random() - 0.5) * 0.15, // Slight inaccuracy
-              'enemy',
-              botState.damage
-            );
-            // Bot muzzle flash
-            this.particleSystem.spawn('muzzleFlash', bot.position.x, bot.position.y, 3, 30);
-          }
-        }
-      }
-
-      // Clamp to bounds
-      const halfSize = bot.size.width / 2;
-      bot.position.x = Math.max(halfSize, Math.min(this.config.canvasWidth - halfSize, bot.position.x));
-      bot.position.y = Math.max(halfSize, Math.min(this.config.canvasHeight - halfSize, bot.position.y));
-
-      // Wall collision
-      this.resolveWallCollision(bot);
     }
   }
 
@@ -892,45 +825,40 @@ export class Game {
 
     for (let i = this.powerUps.length - 1; i >= 0; i--) {
       const pu = this.powerUps[i];
-      pu.lifetime -= dt;
+      pu.lifetime = updatePowerUpLifetime(pu.lifetime, dt);
 
-      if (pu.lifetime <= 0) {
+      if (isPowerUpExpired(pu.lifetime)) {
         this.powerUps.splice(i, 1);
         continue;
       }
 
       // Check player pickup
-      const dist = Math.sqrt(
-        (pu.position.x - this.player.position.x) ** 2 +
-        (pu.position.y - this.player.position.y) ** 2
-      );
-
-      if (dist < 20) {
-        this.applyPowerUp(pu.type);
+      if (checkPowerUpCollision(pu.position, this.player.position)) {
+        this.applyPowerUp(pu);
         this.particleSystem.spawn('powerUpPickup', pu.position.x, pu.position.y, 10, 80);
         this.powerUps.splice(i, 1);
       }
     }
   }
 
-  private applyPowerUp(type: PowerUpType): void {
-    const config = POWERUP_CONFIGS[type];
-    switch (type) {
-      case 'speed':
-        this.playerState.speedBoostTimer = config.duration;
-        break;
-      case 'shield':
-        this.playerState.shieldActive = true;
-        this.playerState.shieldTimer = config.duration;
-        break;
-      case 'multiShot':
-        this.playerState.multiShotActive = true;
-        this.playerState.multiShotTimer = config.duration;
-        break;
-      case 'health':
-        this.playerState.health = Math.min(this.playerState.health + 30, this.playerState.maxHealth);
-        break;
-    }
+  private applyPowerUp(pu: PowerUp): void {
+    const ps = this.playerState;
+    const effect = applyPowerUpEffect(
+      pu.type,
+      ps.health,
+      ps.maxHealth,
+      ps.shieldActive,
+      ps.shieldTimer,
+      ps.speedBoostTimer,
+      ps.multiShotActive,
+      ps.multiShotTimer
+    );
+    ps.health = effect.health;
+    ps.shieldActive = effect.shieldActive;
+    ps.shieldTimer = effect.shieldTimer;
+    ps.speedBoostTimer = effect.speedBoostTimer;
+    ps.multiShotActive = effect.multiShotActive;
+    ps.multiShotTimer = effect.multiShotTimer;
   }
 
   private updateParticles(dt: number): void {
@@ -959,20 +887,16 @@ export class Game {
         const botState = this.botStates[bi2];
         if (!botState) continue;
 
-        const dist = Math.sqrt(
-          (bullet.position.x - bot.position.x) ** 2 +
-          (bullet.position.y - bot.position.y) ** 2
-        );
-
-        if (dist < bot.size.width / 2 + 3) {
+        if (bulletHitsBot(bullet.position, bot.position, bot.size.width)) {
           // Hit!
           this.shotsHit++;
-          botState.health -= bullet.damage;
+          const damage = applyDamageToBot(botState.health, bullet.damage, this.state.score);
+          botState.health = damage.botHealth;
+          this.state.score = damage.score;
           this.particleSystem.spawn('botHit', bullet.position.x, bullet.position.y, 5, 60);
 
-          if (botState.health <= 0) {
+          if (damage.botDead) {
             // Bot destroyed
-            this.state.score += 100;
             this.kills++;
             this.particleSystem.spawn('deathExplosion', bot.position.x, bot.position.y, 20, 150);
             this.bulletPool.release(bullet);
@@ -994,20 +918,22 @@ export class Game {
       const bullet = this.bullets[bi];
       if (bullet.owner !== 'enemy') continue;
 
-      const dist = Math.sqrt(
-        (bullet.position.x - this.player.position.x) ** 2 +
-        (bullet.position.y - this.player.position.y) ** 2
-      );
+      if (bulletHitsPlayer(bullet.position, this.player.position, this.player.size.width)) {
+        const damage = applyDamageToPlayer(
+          this.playerState.health,
+          bullet.damage,
+          this.playerState.shieldActive,
+          this.playerState.maxHealth
+        );
 
-      if (dist < this.player.size.width / 2 + 3) {
-        if (this.playerState.shieldActive) {
+        if (damage.shieldAbsorbed) {
           // Shield absorbs hit
           this.particleSystem.spawn('shieldBounce', bullet.position.x, bullet.position.y, 6, 60);
         } else {
-          this.playerState.health -= bullet.damage;
+          this.playerState.health = damage.playerHealth;
           this.particleSystem.spawn('playerHit', bullet.position.x, bullet.position.y, 8, 70);
 
-          if (this.playerState.health <= 0) {
+          if (isGameOver(this.playerState.health)) {
             this.gameOver();
             return;
           }
@@ -1026,8 +952,9 @@ export class Game {
     this.particleSystem.spawn('deathExplosion', this.player.position.x, this.player.position.y, 30, 200);
 
     // Save high score
-    if (this.state.score > this.highScore) {
-      this.highScore = this.state.score;
+    const best = updateHighScore(this.state.score, this.highScore);
+    if (best !== this.highScore) {
+      this.highScore = best;
       this.saveHighScore();
     }
   }
@@ -1041,14 +968,15 @@ export class Game {
   /** Get active power-up indicators for HUD. */
   private getActivePowerUps(): { label: string; color: string; timer: number }[] {
     const result: { label: string; color: string; timer: number }[] = [];
+    const { speed, shield, multiShot } = POWERUP_CONFIGS;
     if (this.playerState.speedBoostTimer > 0) {
-      result.push({ label: 'SPD', color: '#00ffff', timer: this.playerState.speedBoostTimer });
+      result.push({ label: speed.label, color: speed.color, timer: this.playerState.speedBoostTimer });
     }
     if (this.playerState.shieldActive) {
-      result.push({ label: 'SHD', color: '#00ff00', timer: this.playerState.shieldTimer });
+      result.push({ label: shield.label, color: shield.color, timer: this.playerState.shieldTimer });
     }
     if (this.playerState.multiShotActive) {
-      result.push({ label: 'MST', color: '#ffff00', timer: this.playerState.multiShotTimer });
+      result.push({ label: multiShot.label, color: multiShot.color, timer: this.playerState.multiShotTimer });
     }
     return result;
   }

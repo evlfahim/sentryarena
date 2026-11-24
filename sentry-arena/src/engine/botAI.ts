@@ -224,13 +224,16 @@ export function calculatePatrolTarget(
 
 /**
  * Full bot AI update: state transitions, movement, aiming, and shooting.
+ * Returned velocity is in pixels per second; position advances by velocity * dt.
+ * Bots shoot in both chase and attack states once their fire rate has elapsed.
  */
 export function updateBotAI(
   bot: BotState,
   playerPos: Vec2,
   walls: WallTile[],
   now: number,
-  config: BotAIConfig
+  config: BotAIConfig,
+  dt: number = 1 / 60
 ): BotAIResult {
   const {
     botSize,
@@ -286,7 +289,7 @@ export function updateBotAI(
         bot.position,
         newPatrolTarget,
         patrolSpeed,
-        1 / 60
+        1
       );
     }
   }
@@ -298,8 +301,14 @@ export function updateBotAI(
       bot.position,
       playerPos,
       chaseSpeed,
-      1 / 60
+      1
     );
+
+    // Shoot while chasing if fire rate elapsed
+    if (now - bot.lastFireTime >= bot.fireRate) {
+      canShoot = true;
+      newLastFireTime = now;
+    }
   }
 
   // ── Attack Behavior ─────────────────────────────────────────────────────
@@ -327,8 +336,8 @@ export function updateBotAI(
 
   // Apply velocity to position
   let newPos: Vec2 = {
-    x: bot.position.x + newVelocity.x,
-    y: bot.position.y + newVelocity.y,
+    x: bot.position.x + newVelocity.x * dt,
+    y: bot.position.y + newVelocity.y * dt,
   };
 
   // Resolve wall collision
