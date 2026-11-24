@@ -788,7 +788,10 @@ export class Game {
       );
 
       // AI state machine
-      if (distToPlayer < 300) {
+      if (distToPlayer < 150) {
+        botState.state = 'attack';
+        botState.targetEntity = this.player;
+      } else if (distToPlayer < 300) {
         botState.state = 'chase';
         botState.targetEntity = this.player;
       } else {
@@ -833,6 +836,34 @@ export class Game {
             this.spawnBullet(
               { x: bot.position.x, y: bot.position.y },
               bot.rotation + (Math.random() - 0.5) * 0.2, // Slight inaccuracy
+              'enemy',
+              botState.damage
+            );
+            // Bot muzzle flash
+            this.particleSystem.spawn('muzzleFlash', bot.position.x, bot.position.y, 3, 30);
+          }
+        }
+      } else if (botState.state === 'attack') {
+        if (botState.targetEntity) {
+          const dx = botState.targetEntity.position.x - bot.position.x;
+          const dy = botState.targetEntity.position.y - bot.position.y;
+
+          // Strafe while attacking
+          const strafeAngle = bot.rotation + Math.PI / 2;
+          const strafeSpeed = botState.speed * 0.5;
+          bot.position.x += Math.cos(strafeAngle) * strafeSpeed * dt;
+          bot.position.y += Math.sin(strafeAngle) * strafeSpeed * dt;
+
+          // Aim at player
+          bot.rotation = Math.atan2(dy, dx);
+
+          // Shoot at player
+          const now = performance.now() / 1000;
+          if (now - botState.lastFireTime >= botState.fireRate) {
+            botState.lastFireTime = now;
+            this.spawnBullet(
+              { x: bot.position.x, y: bot.position.y },
+              bot.rotation + (Math.random() - 0.5) * 0.15, // Slight inaccuracy
               'enemy',
               botState.damage
             );
