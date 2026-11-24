@@ -28,7 +28,7 @@ TypeScript, Vite, Canvas API, LocalStorage
 - [x] 3. Add player movement with WASD, mouse aiming, and wall collision; verify with test script. Command: `npm run test:movement`
 - [x] 4. Implement bullet physics, enemy spawning, and damage system; verify compilation. Command: `npm run build`
 - [x] 5. Create bot AI with chase and shoot behaviors; verify with test script. Command: `npm run test:ai`
-- [ ] 6. Add power-up types, random spawning, and effect application; verify compilation. Command: `npm run build`
+- [x] 6. Add power-up types, random spawning, and effect application; verify compilation. Command: `npm run build`
 - [ ] 7. Implement local high scores using localStorage and UI display; verify with test script. Command: `npm run test:scores`
 - [ ] 8. Build level editor UI with tile palette and grid rendering; verify compilation. Command: `npm run build`
 - [ ] 9. Implement level editor logic for placing tiles, setting spawn points, and saving to JSON; verify with test script. Command: `npm run test:editor`
