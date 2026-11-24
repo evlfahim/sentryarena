@@ -13,7 +13,8 @@
     "test:scores": "vitest run src/tests/highScores.test.ts",
     "test:editor": "vitest run src/tests/editorLogic.test.ts",
     "test:perf": "vitest run src/tests/particles.test.ts",
-    "test:ui": "vitest run src/tests/ui.test.ts"
+    "test:ui": "vitest run src/tests/ui.test.ts",
+    "test:readme": "node scripts/test-readme.mjs"
   },
   "devDependencies": {
     "jsdom": "^31.0.1",

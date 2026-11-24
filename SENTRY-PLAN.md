@@ -35,4 +35,4 @@ TypeScript, Vite, Canvas API, LocalStorage
 - [x] 10. Integrate editor levels into game mode and add level selector menu; verify compilation. Command: `npm run build`
 - [x] 11. Add particle effects for combat feedback and optimize rendering with object pooling; verify performance. Command: `npm run test:perf`
 - [x] 12. Polish UI with menus, HUD, game over screen, and settings; verify compilation. Command: `npm run build`
-- [ ] 13. Write README with setup instructions, controls, and plugin integration guide. Command: `npm run test:readme`
+- [x] 13. Write README with setup instructions, controls, and plugin integration guide. Command: `npm run test:readme`
