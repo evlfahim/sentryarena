@@ -406,6 +406,10 @@ export class Game {
     if (input.keys.has('enter') || input.keys.has(' ')) {
       this.start();
     }
+    if (input.keys.has('e')) {
+      this.mode = 'editor';
+      this.input.reset();
+    }
   }
 
   private updateGameOver(_dt: number): void {
@@ -966,7 +970,7 @@ export class Game {
     this.renderer.drawMenu(
       'SENTRY ARENA',
       'A top-down arena shooter',
-      ['Press ENTER or SPACE to start']
+      ['Press ENTER or SPACE to start', 'Press E to open Editor']
     );
   }
 
@@ -976,31 +980,52 @@ export class Game {
   }
 
   private renderEditor(): void {
+    const sidebarWidth = 200;
+    const drawWidth = this.config.canvasWidth - sidebarWidth;
+
+    // Clear
     this.renderer.clear('#0a0a0a');
-    this.renderer.drawGrid(this.config.tileSize, '#1a1a2e');
-    this.renderer.drawWalls(this.walls);
-    this.renderer.drawSpawnPoints(this.spawnPoints);
 
-    // Editor UI
-    this.renderer.drawTextLeft('EDITOR MODE', 10, 20, '#ffffff', 18);
-    this.renderer.drawTextLeft('1: Place Wall', 10, 45, '#aaaaaa', 14);
-    this.renderer.drawTextLeft('2: Erase Wall', 10, 65, '#aaaaaa', 14);
-    this.renderer.drawTextLeft('3: Set Player Spawn', 10, 85, '#aaaaaa', 14);
-    this.renderer.drawTextLeft('4: Set Enemy Spawn', 10, 105, '#aaaaaa', 14);
-    this.renderer.drawTextLeft('ESC: Back to Menu', 10, 125, '#aaaaaa', 14);
+    // Draw grid
+    this.renderer.drawEditorGrid(drawWidth, this.config.canvasHeight, this.config.tileSize, '#1a1a2e');
 
-    // Highlight current mode
-    const modeColors: Record<string, string> = {
-      place: '#00ffff',
-      erase: '#ff4444',
-      setPlayer: '#00ff00',
-      setEnemy: '#ff0000',
-    };
-    this.renderer.drawTextLeft(`Mode: ${this.editorMode}`, 10, 150, modeColors[this.editorMode] || '#ffffff', 16);
+    // Draw walls
+    for (const wall of this.walls) {
+      this.renderer.drawWallTile(wall.x, wall.y, this.config.tileSize);
+    }
 
-    // Count
-    this.renderer.drawTextLeft(`Walls: ${this.walls.length}`, 10, 175, '#aaaaaa', 14);
-    this.renderer.drawTextLeft(`Spawns: ${this.spawnPoints.length}`, 10, 195, '#aaaaaa', 14);
+    // Draw spawn points
+    for (const sp of this.spawnPoints) {
+      const gridX = Math.floor(sp.x / this.config.tileSize) * this.config.tileSize;
+      const gridY = Math.floor(sp.y / this.config.tileSize) * this.config.tileSize;
+      this.renderer.drawSpawnPointPreview(gridX, gridY, this.config.tileSize, sp.type, false);
+    }
+
+    // Draw header
+    this.renderer.drawEditorHeader(
+      drawWidth,
+      this.editorMode,
+      this.walls.length,
+      this.spawnPoints.length
+    );
+
+    // Draw sidebar (palette)
+    this.renderer.drawSidebar(
+      drawWidth,
+      sidebarWidth,
+      this.config.canvasHeight,
+      this.editorMode,
+      this.walls.length,
+      this.spawnPoints.length
+    );
+
+    // Draw coordinate display
+    const mouse = this.input.getMousePosition(this.canvas);
+    if (mouse.x < sidebarWidth) {
+      const gridX = Math.floor(mouse.x / this.config.tileSize) * this.config.tileSize;
+      const gridY = Math.floor(mouse.y / this.config.tileSize) * this.config.tileSize;
+      this.renderer.drawGridCoordinate(gridX, gridY);
+    }
   }
 
   // ─── High score persistence ──────────────────────────────────────────────

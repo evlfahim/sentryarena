@@ -283,4 +283,324 @@ export class CanvasRenderer {
     this.drawRect(barX, barY, barWidth * progress, barHeight, '#00ffff');
     this.drawRectOutline(barX, barY, barWidth, barHeight, '#00ffff', 1);
   }
+
+  // ─── Editor rendering ──────────────────────────────────────────────────
+
+  /** Draw the editor grid background. */
+  drawEditorGrid(
+    drawWidth: number,
+    drawHeight: number,
+    tileSize: number,
+    color: string = '#1a1a2e'
+  ): void {
+    this.ctx.strokeStyle = color;
+    this.ctx.lineWidth = 0.5;
+
+    for (let x = 0; x <= drawWidth; x += tileSize) {
+      this.ctx.beginPath();
+      this.ctx.moveTo(x, 0);
+      this.ctx.lineTo(x, drawHeight);
+      this.ctx.stroke();
+    }
+
+    for (let y = 0; y <= drawHeight; y += tileSize) {
+      this.ctx.beginPath();
+      this.ctx.moveTo(0, y);
+      this.ctx.lineTo(drawWidth, y);
+      this.ctx.stroke();
+    }
+  }
+
+  /** Draw a highlighted grid cell. */
+  drawGridCellHighlight(
+    x: number,
+    y: number,
+    tileSize: number,
+    color: string = '#00ffff40'
+  ): void {
+    this.ctx.fillStyle = color;
+    this.ctx.fillRect(x, y, tileSize, tileSize);
+    this.ctx.strokeStyle = color.replace('40', '80');
+    this.ctx.lineWidth = 2;
+    this.ctx.strokeRect(x + 1, y + 1, tileSize - 2, tileSize - 2);
+  }
+
+  /** Draw the editor sidebar (palette panel). */
+  drawSidebar(
+    sidebarX: number,
+    sidebarWidth: number,
+    canvasHeight: number,
+    activeTool: string,
+    wallCount: number,
+    spawnCount: number,
+    paletteItemSize: number = 40,
+    paletteGap: number = 8,
+    palettePadding: number = 12
+  ): void {
+    // Sidebar background
+    this.ctx.fillStyle = '#111122';
+    this.ctx.fillRect(sidebarX, 0, sidebarWidth, canvasHeight);
+
+    // Title
+    this.ctx.fillStyle = '#00ffff';
+    this.ctx.font = 'bold 16px Arial';
+    this.ctx.textAlign = 'left';
+    this.ctx.textBaseline = 'top';
+    this.ctx.fillText('EDITOR', sidebarX + palettePadding, palettePadding);
+
+    this.ctx.fillStyle = '#8888aa';
+    this.ctx.font = '11px Arial';
+    this.ctx.fillText('Tile Palette', sidebarX + palettePadding, palettePadding + 22);
+
+    // Draw palette items
+    const startY = palettePadding + 40;
+    const itemHeight = paletteItemSize + 34;
+
+    const tools = [
+      { id: 'place', label: 'Place Wall', key: '1', color: '#4a4a6a', icon: '■' },
+      { id: 'erase', label: 'Erase Wall', key: '2', color: '#ff4444', icon: '✕' },
+      { id: 'setPlayer', label: 'Player Spawn', key: '3', color: '#00ff00', icon: 'P' },
+      { id: 'setEnemy', label: 'Enemy Spawn', key: '4', color: '#ff0000', icon: 'E' },
+    ];
+
+    for (let i = 0; i < tools.length; i++) {
+      const tool = tools[i];
+      const x = sidebarX + palettePadding;
+      const y = startY + i * (itemHeight + paletteGap);
+      const isActive = activeTool === tool.id;
+
+      // Background
+      this.ctx.fillStyle = isActive ? '#222244' : '#1a1a2e';
+      this.ctx.fillRect(x, y, paletteItemSize, paletteItemSize);
+
+      // Border
+      this.ctx.strokeStyle = isActive ? '#00ffff' : '#333355';
+      this.ctx.lineWidth = isActive ? 2 : 1;
+      this.ctx.strokeRect(x + 0.5, y + 0.5, paletteItemSize - 1, paletteItemSize - 1);
+
+      // Icon
+      const iconSize = paletteItemSize * 0.5;
+      const iconX = x + (paletteItemSize - iconSize) / 2;
+      const iconY = y + (paletteItemSize - iconSize) / 2;
+
+      if (tool.label === 'Place Wall') {
+        this.ctx.fillStyle = tool.color;
+        this.ctx.fillRect(iconX, iconY, iconSize, iconSize);
+        this.ctx.strokeStyle = '#5a5a8a';
+        this.ctx.lineWidth = 1;
+        this.ctx.strokeRect(iconX, iconY, iconSize, iconSize);
+      } else if (tool.label === 'Erase Wall') {
+        this.ctx.strokeStyle = tool.color;
+        this.ctx.lineWidth = 2;
+        this.ctx.beginPath();
+        this.ctx.moveTo(iconX + 4, iconY + 4);
+        this.ctx.lineTo(iconX + iconSize - 4, iconY + iconSize - 4);
+        this.ctx.moveTo(iconX + iconSize - 4, iconY + 4);
+        this.ctx.lineTo(iconX + 4, iconY + iconSize - 4);
+        this.ctx.stroke();
+      } else {
+        const color = tool.color;
+        this.ctx.fillStyle = color + '40';
+        this.ctx.beginPath();
+        this.ctx.arc(x + paletteItemSize / 2, y + paletteItemSize / 2, iconSize / 2, 0, Math.PI * 2);
+        this.ctx.fill();
+        this.ctx.strokeStyle = color;
+        this.ctx.lineWidth = 2;
+        this.ctx.beginPath();
+        this.ctx.arc(x + paletteItemSize / 2, y + paletteItemSize / 2, iconSize / 2, 0, Math.PI * 2);
+        this.ctx.stroke();
+        this.ctx.fillStyle = color;
+        this.ctx.font = `bold ${iconSize * 0.6}px Arial`;
+        this.ctx.textAlign = 'center';
+        this.ctx.textBaseline = 'middle';
+        this.ctx.fillText(tool.icon, x + paletteItemSize / 2, y + paletteItemSize / 2);
+      }
+
+      // Label
+      this.ctx.fillStyle = '#cccccc';
+      this.ctx.font = '11px Arial';
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'top';
+      this.ctx.fillText(tool.label, x + paletteItemSize / 2, y + paletteItemSize + 4);
+
+      // Key hint
+      this.ctx.fillStyle = '#666688';
+      this.ctx.font = '10px Arial';
+      this.ctx.fillText(`[${tool.key}]`, x + paletteItemSize / 2, y + paletteItemSize + 18);
+    }
+
+    // Divider
+    const dividerY = startY + tools.length * (itemHeight + paletteGap) + 10;
+    this.ctx.strokeStyle = '#333355';
+    this.ctx.lineWidth = 1;
+    this.ctx.beginPath();
+    this.ctx.moveTo(sidebarX + palettePadding, dividerY);
+    this.ctx.lineTo(sidebarX + sidebarWidth - palettePadding, dividerY);
+    this.ctx.stroke();
+
+    // Level info
+    this.ctx.fillStyle = '#8888aa';
+    this.ctx.font = '11px Arial';
+    this.ctx.textAlign = 'left';
+    this.ctx.fillText('Level Info', sidebarX + palettePadding, dividerY + 10);
+
+    this.ctx.fillStyle = '#cccccc';
+    this.ctx.font = '12px Arial';
+    this.ctx.fillText(`Walls: ${wallCount}`, sidebarX + palettePadding, dividerY + 30);
+    this.ctx.fillText(`Spawns: ${spawnCount}`, sidebarX + palettePadding, dividerY + 50);
+
+    // Divider
+    const infoDividerY = dividerY + 75;
+    this.ctx.strokeStyle = '#333355';
+    this.ctx.lineWidth = 1;
+    this.ctx.beginPath();
+    this.ctx.moveTo(sidebarX + palettePadding, infoDividerY);
+    this.ctx.lineTo(sidebarX + sidebarWidth - palettePadding, infoDividerY);
+    this.ctx.stroke();
+
+    // Controls
+    this.ctx.fillStyle = '#8888aa';
+    this.ctx.font = '11px Arial';
+    this.ctx.fillText('Controls', sidebarX + palettePadding, infoDividerY + 10);
+
+    this.ctx.fillStyle = '#666688';
+    this.ctx.font = '11px Arial';
+    const controls = [
+      'LMB: Place/Erase',
+      'ESC: Back to menu',
+    ];
+    controls.forEach((control, i) => {
+      this.ctx.fillText(control, sidebarX + palettePadding, infoDividerY + 30 + i * 18);
+    });
+  }
+
+  /** Draw the editor header bar. */
+  drawEditorHeader(
+    drawWidth: number,
+    activeTool: string,
+    wallCount: number,
+    spawnCount: number
+  ): void {
+    const headerHeight = 40;
+
+    // Header background
+    this.ctx.fillStyle = '#0d0d1a';
+    this.ctx.fillRect(0, 0, drawWidth, headerHeight);
+
+    // Header line
+    this.ctx.strokeStyle = '#222244';
+    this.ctx.lineWidth = 1;
+    this.ctx.beginPath();
+    this.ctx.moveTo(0, headerHeight);
+    this.ctx.lineTo(drawWidth, headerHeight);
+    this.ctx.stroke();
+
+    // Title
+    this.ctx.fillStyle = '#00ffff';
+    this.ctx.font = 'bold 14px Arial';
+    this.ctx.textAlign = 'left';
+    this.ctx.textBaseline = 'middle';
+    this.ctx.fillText('LEVEL EDITOR', 10, headerHeight / 2);
+
+    // Active tool
+    const toolColors: Record<string, string> = {
+      place: '#4a4a6a',
+      erase: '#ff4444',
+      setPlayer: '#00ff00',
+      setEnemy: '#ff0000',
+    };
+    const toolLabels: Record<string, string> = {
+      place: 'Place Wall',
+      erase: 'Erase Wall',
+      setPlayer: 'Player Spawn',
+      setEnemy: 'Enemy Spawn',
+    };
+    this.ctx.fillStyle = toolColors[activeTool] || '#ffffff';
+    this.ctx.font = '12px Arial';
+    this.ctx.fillText(`Tool: ${toolLabels[activeTool] || activeTool}`, 150, headerHeight / 2);
+
+    // Stats
+    this.ctx.fillStyle = '#666688';
+    this.ctx.font = '12px Arial';
+    this.ctx.fillText(`Walls: ${wallCount}  |  Spawns: ${spawnCount}`, drawWidth - 200, headerHeight / 2);
+
+    // Back hint
+    this.ctx.fillStyle = '#666688';
+    this.ctx.font = '11px Arial';
+    this.ctx.textAlign = 'right';
+    this.ctx.fillText('[ESC] Back to Menu', drawWidth - 10, headerHeight / 2);
+  }
+
+  /** Draw a wall tile (with optional hover highlight). */
+  drawWallTile(x: number, y: number, tileSize: number, isHovered: boolean = false): void {
+    this.ctx.fillStyle = isHovered ? '#6a6a9a' : '#4a4a6a';
+    this.ctx.fillRect(x, y, tileSize, tileSize);
+    this.ctx.strokeStyle = isHovered ? '#8a8aba' : '#5a5a8a';
+    this.ctx.lineWidth = 1;
+    this.ctx.strokeRect(x, y, tileSize, tileSize);
+  }
+
+  /** Draw a ghost wall preview (dashed outline). */
+  drawGhostWall(x: number, y: number, tileSize: number): void {
+    this.ctx.fillStyle = '#4a4a6a30';
+    this.ctx.fillRect(x, y, tileSize, tileSize);
+    this.ctx.strokeStyle = '#4a4a6a';
+    this.ctx.lineWidth = 1;
+    this.ctx.setLineDash([4, 4]);
+    this.ctx.strokeRect(x, y, tileSize, tileSize);
+    this.ctx.setLineDash([]);
+  }
+
+  /** Draw a spawn point preview (ghost or existing). */
+  drawSpawnPointPreview(
+    x: number,
+    y: number,
+    tileSize: number,
+    type: 'player' | 'enemy' | null,
+    isHovered: boolean
+  ): void {
+    const color = type === 'player' ? '#00ff00' : type === 'enemy' ? '#ff0000' : '#888888';
+    const cx = x + tileSize / 2;
+    const cy = y + tileSize / 2;
+
+    if (type) {
+      // Existing spawn point
+      this.ctx.fillStyle = color + '40';
+      this.ctx.beginPath();
+      this.ctx.arc(cx, cy, tileSize / 2 - 2, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.strokeStyle = color;
+      this.ctx.lineWidth = 2;
+      this.ctx.beginPath();
+      this.ctx.arc(cx, cy, tileSize / 2 - 2, 0, Math.PI * 2);
+      this.ctx.stroke();
+      this.ctx.fillStyle = color;
+      this.ctx.font = 'bold 14px Arial';
+      this.ctx.textAlign = 'center';
+      this.ctx.textBaseline = 'middle';
+      this.ctx.fillText(type === 'player' ? 'P' : 'E', cx, cy);
+    } else if (isHovered) {
+      // Ghost preview
+      this.ctx.fillStyle = color + '20';
+      this.ctx.beginPath();
+      this.ctx.arc(cx, cy, tileSize / 2 - 2, 0, Math.PI * 2);
+      this.ctx.fill();
+      this.ctx.strokeStyle = color + '80';
+      this.ctx.lineWidth = 1;
+      this.ctx.setLineDash([3, 3]);
+      this.ctx.beginPath();
+      this.ctx.arc(cx, cy, tileSize / 2 - 2, 0, Math.PI * 2);
+      this.ctx.stroke();
+      this.ctx.setLineDash([]);
+    }
+  }
+
+  /** Draw grid coordinate display. */
+  drawGridCoordinate(x: number, y: number): void {
+    this.ctx.fillStyle = '#444466';
+    this.ctx.font = '10px monospace';
+    this.ctx.textAlign = 'left';
+    this.ctx.textBaseline = 'bottom';
+    this.ctx.fillText(`(${x}, ${y})`, 10, 15);
+  }
 }
