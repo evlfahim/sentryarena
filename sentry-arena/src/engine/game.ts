@@ -20,6 +20,15 @@ import { InputManager } from './input.js';
 import { CanvasRenderer } from './renderer.js';
 import { ObjectPool } from './pool.js';
 import { addHighScore, getBestScore, getTopScores, createLocalStorageAdapter } from './highScores.js';
+import {
+  getLevelById,
+  getDefaultLevel,
+  extractLevelData,
+  listLevelEntries,
+  type LevelDefinition,
+  type LevelListEntry,
+  type StorageAdapter,
+} from './levelManager.js';
 
 // ─── Default config ──────────────────────────────────────────────────────────
 
@@ -145,20 +154,29 @@ export class Game {
   private particlePool: ObjectPool<Particle>;
 
   // Game mode
-  private mode: 'menu' | 'playing' | 'gameover' | 'editor';
+  private mode: 'menu' | 'levelSelector' | 'playing' | 'gameover' | 'editor';
   private powerUpTimer: number;
   private highScore: number;
   private editorMode: 'place' | 'erase' | 'setPlayer' | 'setEnemy' = 'place';
 
+  // Level selector
+  private levelSelectorIndex: number = 0;
+  private levelList: LevelListEntry[] = [];
+  private selectedLevelId: string = 'default';
+
   // Canvas
   private canvas: HTMLCanvasElement;
 
-  constructor(canvas: HTMLCanvasElement, config: Partial<GameConfig> = {}) {
+  // Storage adapter (for testing)
+  private storage: StorageAdapter;
+
+  constructor(canvas: HTMLCanvasElement, config: Partial<GameConfig> = {}, storage?: StorageAdapter) {
     this.canvas = canvas;
     this.config = { ...DEFAULT_CONFIG, ...config };
     this.renderer = new CanvasRenderer(canvas);
     this.renderer.setSize(this.config.canvasWidth, this.config.canvasHeight);
     this.input = new InputManager();
+    this.storage = storage ?? createLocalStorageAdapter();
 
     this.state = {
       running: false,
@@ -171,6 +189,8 @@ export class Game {
     this.mode = 'menu';
     this.powerUpTimer = 0;
     this.highScore = this.loadHighScore();
+    this.levelSelectorIndex = 0;
+    this.selectedLevelId = 'default';
 
     // Player entity
     this.player = {
@@ -210,14 +230,23 @@ export class Game {
   // ─── Public API ──────────────────────────────────────────────────────────
 
   start(): void {
-    this.mode = 'playing';
-    this.resetGame();
+    this.mode = 'levelSelector';
+    this.levelList = listLevelEntries(this.storage);
+    this.levelSelectorIndex = 0;
+    this.selectedLevelId = 'default';
     this.state.running = true;
     this.state.paused = false;
     requestAnimationFrame(this.gameLoop);
   }
 
-  private resetGame(): void {
+  /** Start playing with a specific level by ID. */
+  startWithLevel(levelId: string): void {
+    const level = getLevelById(levelId, this.storage);
+    if (level) {
+      this.loadLevelData(level);
+    } else {
+      this.loadLevelData(getDefaultLevel());
+    }
     this.state.score = 0;
     this.state.time = 0;
     this.state.lastFrameTime = performance.now();
@@ -251,18 +280,37 @@ export class Game {
       this.particlePool.release(this.particlePool.getActive()[0]);
     }
 
-    // Spawn bots
+    // Spawn bots at enemy spawn points
+    const enemySpawns = this.spawnPoints.filter(sp => sp.type === 'enemy');
     for (let i = 0; i < this.config.botCount; i++) {
-      this.spawnBot();
+      this.spawnBot(enemySpawns.length > 0 ? enemySpawns[i % enemySpawns.length] : null);
     }
 
     // Spawn power-ups
     for (let i = 0; i < 3; i++) {
       this.spawnPowerUp();
     }
+
+    this.mode = 'playing';
+    this.state.running = true;
+    this.state.paused = false;
+    requestAnimationFrame(this.gameLoop);
   }
 
-  private spawnBot(): void {
+  /** Load level data (walls + spawn points) from a LevelDefinition. */
+  private loadLevelData(level: LevelDefinition): void {
+    const data = extractLevelData(level);
+    this.walls = data.walls;
+    this.spawnPoints = data.spawnPoints;
+
+    // Set player position from spawn point if available
+    const playerSpawn = this.spawnPoints.find(sp => sp.type === 'player');
+    if (playerSpawn) {
+      this.player.position = { x: playerSpawn.x, y: playerSpawn.y };
+    }
+  }
+
+  private spawnBot(enemySpawn: SpawnPoint | null): void {
     const bot: GameEntity = {
       id: `bot_${Date.now()}_${Math.random()}`,
       position: { x: 0, y: 0 },
@@ -287,9 +335,14 @@ export class Game {
       targetEntity: null,
     };
 
-    // Place at random position away from player
-    bot.position.x = 100 + Math.random() * (this.config.canvasWidth - 200);
-    bot.position.y = 100 + Math.random() * (this.config.canvasHeight - 200);
+    // Place at enemy spawn point or random position
+    if (enemySpawn) {
+      bot.position.x = enemySpawn.x;
+      bot.position.y = enemySpawn.y;
+    } else {
+      bot.position.x = 100 + Math.random() * (this.config.canvasWidth - 200);
+      bot.position.y = 100 + Math.random() * (this.config.canvasHeight - 200);
+    }
 
     this.bots.push(bot);
     this.botStates.push(state);
@@ -382,6 +435,11 @@ export class Game {
       return;
     }
 
+    if (this.mode === 'levelSelector') {
+      this.updateLevelSelector(dt);
+      return;
+    }
+
     if (this.mode === 'gameover') {
       this.updateGameOver(dt);
       return;
@@ -408,6 +466,43 @@ export class Game {
     }
     if (input.keys.has('e')) {
       this.mode = 'editor';
+      this.input.reset();
+    }
+  }
+
+  private updateLevelSelector(_dt: number): void {
+    const input = this.input.getState();
+
+    // Refresh level list periodically (in case levels changed)
+    if (this.levelList.length === 0) {
+      this.levelList = listLevelEntries(this.storage);
+      this.levelSelectorIndex = 0;
+    }
+
+    // Clamp index
+    if (this.levelSelectorIndex < 0) this.levelSelectorIndex = 0;
+    if (this.levelSelectorIndex >= this.levelList.length) this.levelSelectorIndex = this.levelList.length - 1;
+
+    if (input.keys.has('arrowup') || input.keys.has('w')) {
+      this.levelSelectorIndex = Math.max(0, this.levelSelectorIndex - 1);
+      this.input.reset();
+    }
+    if (input.keys.has('arrowdown') || input.keys.has('s')) {
+      this.levelSelectorIndex = Math.min(this.levelList.length - 1, this.levelSelectorIndex + 1);
+      this.input.reset();
+    }
+    if (input.keys.has('enter') || input.keys.has(' ')) {
+      if (this.levelList.length > 0) {
+        this.selectedLevelId = this.levelList[this.levelSelectorIndex].id;
+        this.startWithLevel(this.selectedLevelId);
+      }
+    }
+    if (input.keys.has('e')) {
+      this.mode = 'editor';
+      this.input.reset();
+    }
+    if (input.keys.has('escape')) {
+      this.mode = 'menu';
       this.input.reset();
     }
   }
@@ -798,7 +893,7 @@ export class Game {
             this.bullets.splice(bi, 1);
             this.bots.splice(bi2, 1);
             this.botStates.splice(bi2, 1);
-            this.spawnBot(); // Respawn
+            this.spawnBot(null); // Respawn
           } else {
             this.bulletPool.release(bullet);
             this.bullets.splice(bi, 1);
@@ -853,6 +948,11 @@ export class Game {
   render(): void {
     if (this.mode === 'menu') {
       this.renderMenu();
+      return;
+    }
+
+    if (this.mode === 'levelSelector') {
+      this.renderLevelSelector();
       return;
     }
 
@@ -972,6 +1072,15 @@ export class Game {
       'A top-down arena shooter',
       ['Press ENTER or SPACE to start', 'Press E to open Editor']
     );
+  }
+
+  private renderLevelSelector(): void {
+    // Refresh list if empty
+    if (this.levelList.length === 0) {
+      this.levelList = listLevelEntries(this.storage);
+      this.levelSelectorIndex = 0;
+    }
+    this.renderer.drawLevelSelector(this.levelList, this.levelSelectorIndex);
   }
 
   private renderGameOver(): void {
@@ -1136,5 +1245,17 @@ export class Game {
 
   getPlayerSpeedBoostActive(): boolean {
     return this.playerState.speedBoostTimer > 0;
+  }
+
+  getLevelSelectorIndex(): number {
+    return this.levelSelectorIndex;
+  }
+
+  getLevelList(): LevelListEntry[] {
+    return this.levelList;
+  }
+
+  getSelectedLevelId(): string {
+    return this.selectedLevelId;
   }
 }

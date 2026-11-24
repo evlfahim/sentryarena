@@ -32,7 +32,7 @@ TypeScript, Vite, Canvas API, LocalStorage
 - [x] 7. Implement local high scores using localStorage and UI display; verify with test script. Command: `npm run test:scores`
 - [x] 8. Build level editor UI with tile palette and grid rendering; verify compilation. Command: `npm run build`
 - [x] 9. Implement level editor logic for placing tiles, setting spawn points, and saving to JSON; verify with test script. Command: `npm run test:editor`
-- [ ] 10. Integrate editor levels into game mode and add level selector menu; verify compilation. Command: `npm run build`
+- [x] 10. Integrate editor levels into game mode and add level selector menu; verify compilation. Command: `npm run build`
 - [ ] 11. Add particle effects for combat feedback and optimize rendering with object pooling; verify performance. Command: `npm run test:perf`
 - [ ] 12. Polish UI with menus, HUD, game over screen, and settings; verify compilation. Command: `npm run build`
 - [ ] 13. Write README with setup instructions, controls, and plugin integration guide. Command: `npm run test:readme`

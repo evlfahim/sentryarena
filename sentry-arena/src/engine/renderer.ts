@@ -603,4 +603,59 @@ export class CanvasRenderer {
     this.ctx.textBaseline = 'bottom';
     this.ctx.fillText(`(${x}, ${y})`, 10, 15);
   }
+
+  /** Draw the level selector menu. */
+  drawLevelSelector(
+    levels: { id: string; name: string; wallCount: number; spawnCount: number; modified: string }[],
+    selectedIndex: number
+  ): void {
+    this.clear('#0a0a0a');
+
+    // Title
+    this.drawText('SELECT LEVEL', this.width / 2, 60, '#00ffff', 36);
+    this.drawText('Choose a level to play', this.width / 2, 100, '#aaaaaa', 16);
+
+    // Level list
+    const listY = 140;
+    const lineHeight = 50;
+    const maxVisible = 8;
+
+    for (let i = 0; i < maxVisible && i < levels.length; i++) {
+      const idx = i + selectedIndex;
+      if (idx >= levels.length) break;
+      const entry = levels[idx];
+      const y = listY + i * lineHeight;
+      const isSelected = idx === selectedIndex;
+
+      // Background
+      if (isSelected) {
+        this.ctx.fillStyle = '#00ffff15';
+        this.ctx.fillRect(20, y - 10, this.width - 40, lineHeight - 10);
+        this.ctx.strokeStyle = '#00ffff';
+        this.ctx.lineWidth = 1;
+        this.ctx.strokeRect(20, y - 10, this.width - 40, lineHeight - 10);
+      }
+
+      // Name
+      this.drawTextLeft(
+        `${isSelected ? '► ' : '  '}${entry.name}`,
+        30,
+        y + 5,
+        isSelected ? '#00ffff' : '#cccccc',
+        18
+      );
+
+      // Stats
+      this.drawTextLeft(
+        `  Walls: ${entry.wallCount}  |  Spawns: ${entry.spawnCount}`,
+        30,
+        y + 28,
+        '#666688',
+        12
+      );
+    }
+
+    // Navigation hints
+    this.drawText('↑↓ Navigate  |  ENTER Play  |  E Editor  |  ESC Main Menu', this.width / 2, this.height - 40, '#00ffff', 14);
+  }
 }
