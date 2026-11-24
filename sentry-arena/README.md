@@ -1,11 +1,29 @@
 # SentryArena
 
-A high-performance browser-based top-down arena shooter built with TypeScript, Vite, and the Canvas API. Features a built-in level editor, modular bot AI, power-ups, particle effects, and persistent local high scores — all runnable locally without heavy engine dependencies.
+A high-performance, browser-based top-down arena shooter with a built-in level editor, modular bot AI, and persistent high scores — zero engine dependencies.
+
+## Screenshots
+
+No screenshots are bundled with this project. Run `npm run dev` and play to see the game in action.
+
+## Why SentryArena?
+
+| Feature | SentryArena | [ringed](https://github.com/KOBUGE-Incubator/ringed) | [PROG_JOC](https://github.com/mirceaiscoding/PROG_JOC) | [MonoGame-TopDown-Shooter](https://github.com/ht2k9/MonoGame-TopDown-Shooter) |
+|---|---|---|---|---|
+| **Runs in the browser** | ✅ Canvas API | ❌ Desktop | ❌ Desktop | ❌ MonoGame (.NET) |
+| **Built-in level editor** | ✅ Grid snapping, JSON export | ❌ | ❌ | ❌ |
+| **Modular AI** | ✅ Patrol / chase / attack states | ❌ | ❌ | ❌ |
+| **Power-up system** | ✅ 4 types with timers | ❌ | ❌ | ❌ |
+| **Particle effects** | ✅ 8 effect types, object pooled | ❌ | ❌ | ❌ |
+| **Local high scores** | ✅ localStorage leaderboard | ❌ | ❌ | ❌ |
+| **Zero dependencies** | ✅ Only Vite + TypeScript | ❌ | ❌ | ❌ MonoGame |
+| **Frame-rate independent** | ✅ Delta-time movement & AI | ❌ | ❌ | ❌ |
+| **Test suite** | ✅ 552 Vitest unit tests | ❌ | ❌ | ❌ |
 
 ## Features
 
-- **Top-down 2D shooter** — WASD movement, mouse aiming, and click-to-shoot combat.
-- **Bot AI** — Enemies patrol, chase, and shoot with configurable difficulty.
+- **Top-down 2D shooter** — WASD movement, mouse aiming, click-to-shoot combat.
+- **Bot AI** — Enemies patrol, chase, and attack with configurable difficulty and inaccuracy.
 - **Power-up system** — Collect speed boosts, shields, multi-shot, and health pickups.
 - **Level editor** — Place walls, set spawn points, validate layouts, and save custom levels to JSON.
 - **High scores** — Local leaderboard persisted in browser `localStorage`.
@@ -13,15 +31,16 @@ A high-performance browser-based top-down arena shooter built with TypeScript, V
 - **Object pooling** — Bullets and particles use pooled allocation to minimize GC pressure.
 - **Modular architecture** — Clean separation between game logic, rendering, input, AI, and editor.
 - **Responsive canvas** — Scales to fit the viewport with a 960×640 logical resolution.
+- **Delta-time movement** — Frame-rate independent player and bot movement.
 
-## Quick Start
+## Install & Run
 
 ### Prerequisites
 
 - [Node.js](https://nodejs.org/) 18+ (LTS recommended)
 - [npm](https://www.npmjs.com/) 9+
 
-### Installation
+### Setup
 
 ```bash
 # Clone the repository
@@ -41,13 +60,10 @@ Open `http://localhost:5173` in your browser.
 
 ```bash
 npm run build
-```
-
-Output is placed in `dist/`. Preview locally:
-
-```bash
 npm run preview
 ```
+
+Output is placed in `dist/`.
 
 ## Controls
 
@@ -144,7 +160,7 @@ game.start();
 | Option                  | Default | Description                              |
 |-------------------------|---------|------------------------------------------|
 | `canvasWidth`           | 960     | Logical canvas width in pixels           |
-| `canvasHeight`          | 640     | Logical canvas height in pixels          |
+| `canvasHeight`          | 640     | Logical canvas height in pixels           |
 | `tileSize`              | 32      | Grid tile size for walls and editor      |
 | `botCount`              | 5       | Number of enemy bots                     |
 | `botDifficulty`         | 0.5     | 0 (easy) to 1 (insane)                   |
@@ -194,11 +210,11 @@ src/
 | `gameLogic.ts`  | Pure game logic: collision detection, scoring, state updates     |
 | `input.ts`      | Keyboard/mouse state tracking with delta-time input              |
 | `renderer.ts`   | All Canvas 2D drawing: entities, HUD, menus, particles, editor   |
-| `types.ts`      | Shared type definitions (Vec2, GameEntity, Bullet, PowerUp, etc.)|
+| `types.ts`      | Shared type definitions (Vec2, GameEntity, Bullet, PowerUp, etc) |
 | `botAI.ts`      | Bot AI: patrol targets, chase logic, shooting with inaccuracy    |
 | `movement.ts`   | Player movement, diagonal normalization, wall collision          |
 | `particles.ts`  | Particle system: 8 effect types, capacity management, recycling  |
-| `pool.ts`         | Generic `ObjectPool<T>` for zero-GC entity reuse                 |
+| `pool.ts`       | Generic `ObjectPool<T>` for zero-GC entity reuse                 |
 | `powerUps.ts`   | Power-up configs, spawn validation, effect application           |
 | `highScores.ts` | High score CRUD with pluggable `StorageAdapter`                  |
 | `levelManager.ts` | Level persistence: save/load/list custom levels in localStorage|
@@ -396,6 +412,11 @@ Run the full test suite:
 
 ```bash
 npm test
+```
+
+```
+ Test Files  11 passed (11)
+      Tests  552 passed (552)
 ```
 
 Run individual test suites:
