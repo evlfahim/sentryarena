@@ -209,6 +209,30 @@ export class CanvasRenderer {
     this.drawText('Press SPACE to restart', this.width / 2, this.height / 2 + 80, '#00ffff', 16);
   }
 
+  /** Draw the high scores leaderboard. */
+  drawHighScores(scores: { score: number; date: string; difficulty: number; duration: number }[], currentScore: number): void {
+    const listY = 100;
+    const lineHeight = 22;
+    const maxEntries = 10;
+
+    this.drawText('HIGH SCORES', this.width / 2, listY - 30, '#ffff00', 28);
+
+    for (let i = 0; i < maxEntries; i++) {
+      const y = listY + i * lineHeight;
+      if (i < scores.length) {
+        const entry = scores[i];
+        const isNew = entry.score === currentScore;
+        const color = isNew ? '#00ff00' : (i === 0 ? '#ffff00' : '#cccccc');
+        this.drawTextLeft(`${i + 1}. ${entry.score}`, 10, y, color, 14);
+        this.drawTextLeft(`  ${Math.floor(entry.duration)}s`, this.width / 2, y, '#888888', 12);
+      } else {
+        this.drawTextLeft(`  ---`, 10, y, '#444444', 14);
+      }
+    }
+
+    this.drawText('Press SPACE to restart', this.width / 2, this.height - 40, '#00ffff', 16);
+  }
+
   /** Draw a minimap. */
   drawMinimap(x: number, y: number, width: number, height: number, entities: Vec2[], walls: Rect[], playerPos: Vec2, scale: number = 0.2): void {
     this.drawRect(x, y, width, height, '#00000080');

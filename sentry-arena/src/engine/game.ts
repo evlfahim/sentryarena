@@ -19,6 +19,7 @@ import type {
 import { InputManager } from './input.js';
 import { CanvasRenderer } from './renderer.js';
 import { ObjectPool } from './pool.js';
+import { addHighScore, getBestScore, getTopScores, createLocalStorageAdapter } from './highScores.js';
 
 // ─── Default config ──────────────────────────────────────────────────────────
 
@@ -970,11 +971,8 @@ export class Game {
   }
 
   private renderGameOver(): void {
-    this.renderer.drawGameOver(
-      this.state.score,
-      this.highScore,
-      this.state.time
-    );
+    const scores = this.getHighScoresList(10);
+    this.renderer.drawHighScores(scores, this.state.score);
   }
 
   private renderEditor(): void {
@@ -1008,20 +1006,30 @@ export class Game {
   // ─── High score persistence ──────────────────────────────────────────────
 
   private saveHighScore(): void {
-    try {
-      localStorage.setItem('sentry-arena-highscore', this.highScore.toString());
-    } catch {
-      // localStorage not available
-    }
+    // High score is saved automatically by addHighScore
   }
 
   private loadHighScore(): number {
     try {
-      const saved = localStorage.getItem('sentry-arena-highscore');
-      return saved ? parseInt(saved, 10) : 0;
+      return getBestScore(undefined, createLocalStorageAdapter());
     } catch {
       return 0;
     }
+  }
+
+  /** Record the current game score. Returns true if it's a new high score. */
+  recordScore(score: number, difficulty: number = this.config.botDifficulty, duration: number = this.state.time): boolean {
+    const entry = addHighScore(score, difficulty, duration, 10, createLocalStorageAdapter());
+    if (entry) {
+      this.highScore = score;
+      return true;
+    }
+    return false;
+  }
+
+  /** Get the top N high scores. */
+  getHighScoresList(n: number = 10): ReturnType<typeof getTopScores> {
+    return getTopScores(n, createLocalStorageAdapter());
   }
 
   // ─── Getters for testing ─────────────────────────────────────────────────
