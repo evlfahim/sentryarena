@@ -16,3 +16,4 @@
 - 2026-11-24 08:28 Reviewer: None/10.
 - 2026-11-24 08:29 Step 14 done: Step 14 complete: Fixed Bot AI 'attack' state handling in game.ts. **Problem**: The `'attack'` state was defined in types.ts and fully implemented in botAI.ts, but game.ts updateBots() only handled `'patrol'` and `'chase'` states — bots never entered attack mode. **Fix**: Two edits to `sentry-arena/src/engine/game.ts`: 1. Added `'attack'` state transition when player is within 150 units (closer than the 300-unit chase range) 2. Added `'attack'` case block with strafing movement, aiming at player, and shooting with fire rate control and muzzle flash particles **Verification**: - `npm run build` — Compiles and bundles successfully (45.94 kB / 11.67 kB gzipped) - `npm test` — All 549 tests pass across 11 test files
 - 2026-11-24 08:38 Step 15 attempt 1 not finished: the model stopped using the tools
+- 2026-11-24 08:48 Step 15 attempt 2 not finished: the model stopped using the tools
