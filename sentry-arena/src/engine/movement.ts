@@ -184,7 +184,8 @@ export function updatePlayer(
   now: number,
   lastFireTime: number,
   speedMultiplier: number = 1,
-  _multiShotActive: boolean = false
+  _multiShotActive: boolean = false,
+  dt: number = 1 / 60
 ): MovementResult {
   // Process movement input
   const direction = processMovementInput(input);
@@ -193,10 +194,10 @@ export function updatePlayer(
   const speed = config.playerSpeed * speedMultiplier;
   const newVelocity = calculateVelocity(direction, speed);
 
-  // Update position
+  // Update position using delta time for frame-rate independence
   let newPos: Vec2 = {
-    x: position.x + newVelocity.x * (1 / 60), // Assume ~60fps dt
-    y: position.y + newVelocity.y * (1 / 60),
+    x: position.x + newVelocity.x * dt,
+    y: position.y + newVelocity.y * dt,
   };
 
   // Clamp to canvas bounds

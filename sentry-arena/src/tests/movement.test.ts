@@ -500,6 +500,62 @@ describe('updatePlayer', () => {
   });
 });
 
+describe('updatePlayer delta time', () => {
+  it('should move farther with larger dt (frame-rate independence)', () => {
+    const input: Parameters<typeof updatePlayer>[0] = {
+      keys: new Set(['d']),
+      mouseX: 200,
+      mouseY: 200,
+      mouseDown: false,
+      mouseButton: 0,
+    };
+    const pos = { x: 100, y: 100 };
+    const now = Date.now() / 1000;
+
+    // With dt = 1/60 (~16.67ms), movement should be ~200 * (1/60) ≈ 3.33
+    const result60 = updatePlayer(input, pos, { x: 0, y: 0 }, 0, DEFAULT_MOVEMENT_CONFIG, [], now, 0, 1, false, 1 / 60);
+    // With dt = 1/30 (~33.33ms), movement should be ~200 * (1/30) ≈ 6.67 (roughly double the displacement)
+    const result30 = updatePlayer(input, pos, { x: 0, y: 0 }, 0, DEFAULT_MOVEMENT_CONFIG, [], now, 0, 1, false, 1 / 30);
+
+    // The displacement with larger dt should be roughly double
+    const disp60 = result60.position.x - pos.x;
+    const disp30 = result30.position.x - pos.x;
+    expect(disp30).toBeGreaterThan(disp60);
+    expect(disp30).toBeCloseTo(disp60 * 2, 1);
+  });
+
+  it('should move zero distance with dt = 0', () => {
+    const input: Parameters<typeof updatePlayer>[0] = {
+      keys: new Set(['w']),
+      mouseX: 200,
+      mouseY: 200,
+      mouseDown: false,
+      mouseButton: 0,
+    };
+    const pos = { x: 100, y: 100 };
+    const now = Date.now() / 1000;
+    const result = updatePlayer(input, pos, { x: 0, y: 0 }, 0, DEFAULT_MOVEMENT_CONFIG, [], now, 0, 1, false, 0);
+    expect(result.position.x).toBe(100);
+    expect(result.position.y).toBe(100);
+  });
+
+  it('should use default dt of 1/60 when not provided', () => {
+    const input: Parameters<typeof updatePlayer>[0] = {
+      keys: new Set(['d']),
+      mouseX: 200,
+      mouseY: 200,
+      mouseDown: false,
+      mouseButton: 0,
+    };
+    const pos = { x: 100, y: 100 };
+    const now = Date.now() / 1000;
+    // Call without dt argument — should default to 1/60
+    const result = updatePlayer(input, pos, { x: 0, y: 0 }, 0, DEFAULT_MOVEMENT_CONFIG, [], now, 0);
+    // Movement should be approximately 200 * (1/60) ≈ 3.33
+    expect(result.position.x).toBeCloseTo(100 + 200 * (1 / 60), 5);
+  });
+});
+
 describe('DEFAULT_MOVEMENT_CONFIG', () => {
   it('should have correct default values', () => {
     expect(DEFAULT_MOVEMENT_CONFIG.playerSpeed).toBe(200);
