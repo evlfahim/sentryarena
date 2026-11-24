@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:movement": "vitest run src/tests/movement.test.ts",
     "test:ai": "vitest run src/tests/botAI.test.ts",
-    "test:scores": "vitest run src/tests/highScores.test.ts"
+    "test:scores": "vitest run src/tests/highScores.test.ts",
+    "test:editor": "vitest run src/tests/editorLogic.test.ts"
   },
   "devDependencies": {
     "jsdom": "^31.0.1",
