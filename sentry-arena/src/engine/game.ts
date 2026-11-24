@@ -5,7 +5,6 @@ import type {
   Vec2,
   GameEntity,
   Bullet,
-  Particle,
   PowerUp,
   WallTile,
   SpawnPoint,
@@ -19,6 +18,7 @@ import type {
 import { InputManager } from './input.js';
 import { CanvasRenderer } from './renderer.js';
 import { ObjectPool } from './pool.js';
+import { ParticleSystem } from './particles.js';
 import { addHighScore, getBestScore, getTopScores, createLocalStorageAdapter } from './highScores.js';
 import {
   getLevelById,
@@ -97,37 +97,6 @@ function resetBullet(b: Bullet): void {
   b.maxLifetime = 3;
 }
 
-function createParticle(): Particle {
-  return {
-    id: '',
-    position: { x: 0, y: 0 },
-    velocity: { x: 0, y: 0 },
-    size: { width: 0, height: 0 },
-    rotation: 0,
-    visible: true,
-    layer: 2,
-    lifetime: 0,
-    maxLifetime: 0.5,
-    color: '#ffffff',
-    particleSize: 3,
-    decay: 1,
-    update: () => {},
-    render: () => {},
-  };
-}
-
-function resetParticle(p: Particle): void {
-  p.position = { x: 0, y: 0 };
-  p.velocity = { x: 0, y: 0 };
-  p.rotation = 0;
-  p.visible = false;
-  p.lifetime = 0;
-  p.maxLifetime = 0.5;
-  p.color = '#ffffff';
-  p.particleSize = 3;
-  p.decay = 1;
-}
-
 // ─── Main Game class ─────────────────────────────────────────────────────────
 
 export class Game {
@@ -142,7 +111,6 @@ export class Game {
 
   // Entities
   private bullets: Bullet[] = [];
-  private particles: Particle[] = [];
   private powerUps: PowerUp[] = [];
   private walls: WallTile[] = [];
   private spawnPoints: SpawnPoint[] = [];
@@ -151,7 +119,7 @@ export class Game {
 
   // Pools
   private bulletPool: ObjectPool<Bullet>;
-  private particlePool: ObjectPool<Particle>;
+  private particleSystem: ParticleSystem;
 
   // Game mode
   private mode: 'menu' | 'levelSelector' | 'playing' | 'gameover' | 'editor';
@@ -221,7 +189,7 @@ export class Game {
 
     // Object pools
     this.bulletPool = new ObjectPool<Bullet>(createBullet, resetBullet, this.config.bulletPoolSize);
-    this.particlePool = new ObjectPool<Particle>(createParticle, resetParticle, this.config.particlePoolSize);
+    this.particleSystem = new ParticleSystem({ maxParticles: this.config.particlePoolSize });
 
     // Bind update loop
     this.gameLoop = this.gameLoop.bind(this);
@@ -267,7 +235,6 @@ export class Game {
 
     // Clear entities
     this.bullets = [];
-    this.particles = [];
     this.powerUps = [];
     this.bots = [];
     this.botStates = [];
@@ -276,9 +243,7 @@ export class Game {
     while (this.bulletPool.size() > 0) {
       this.bulletPool.release(this.bulletPool.getActive()[0]);
     }
-    while (this.particlePool.size() > 0) {
-      this.particlePool.release(this.particlePool.getActive()[0]);
-    }
+    this.particleSystem.clear();
 
     // Spawn bots at enemy spawn points
     const enemySpawns = this.spawnPoints.filter(sp => sp.type === 'enemy');
@@ -391,23 +356,6 @@ export class Game {
     return bullet;
   }
 
-  private spawnParticles(x: number, y: number, count: number, color: string, speed: number = 100): void {
-    for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const spd = Math.random() * speed;
-      const p = this.particlePool.acquire();
-      p.id = `particle_${Date.now()}_${Math.random()}`;
-      p.position = { x, y };
-      p.velocity = { x: Math.cos(angle) * spd, y: Math.sin(angle) * spd };
-      p.color = color;
-      p.particleSize = 2 + Math.random() * 3;
-      p.lifetime = 0;
-      p.maxLifetime = 0.3 + Math.random() * 0.4;
-      p.visible = true;
-      this.particles.push(p);
-    }
-  }
-
   // ─── Game loop ───────────────────────────────────────────────────────────
 
   private gameLoop(timestamp: number): void {
@@ -456,6 +404,7 @@ export class Game {
     this.updateBots(dt);
     this.updatePowerUps(dt);
     this.updateParticles(dt);
+    this.spawnAmbientDust();
     this.checkCollisions();
   }
 
@@ -615,6 +564,7 @@ export class Game {
               this.playerState.damage
             );
           }
+          this.particleSystem.spawn('muzzleFlash', this.player.position.x, this.player.position.y, 5, 40);
         } else {
           this.spawnBullet(
             { x: this.player.position.x, y: this.player.position.y },
@@ -622,6 +572,7 @@ export class Game {
             'player',
             this.playerState.damage
           );
+          this.particleSystem.spawn('muzzleFlash', this.player.position.x, this.player.position.y, 3, 40);
         }
       }
     }
@@ -703,7 +654,7 @@ export class Game {
       for (const wall of this.walls) {
         if (aabbOverlap(bulletRect, wall)) {
           hitWall = true;
-          this.spawnParticles(bullet.position.x, bullet.position.y, 3, '#ffff00', 50);
+          this.particleSystem.spawn('bulletImpact', bullet.position.x, bullet.position.y, 5, 50);
           break;
         }
       }
@@ -782,6 +733,8 @@ export class Game {
               'enemy',
               botState.damage
             );
+            // Bot muzzle flash
+            this.particleSystem.spawn('muzzleFlash', bot.position.x, bot.position.y, 3, 30);
           }
         }
       }
@@ -820,7 +773,7 @@ export class Game {
 
       if (dist < 20) {
         this.applyPowerUp(pu.type);
-        this.spawnParticles(pu.position.x, pu.position.y, 8, POWERUP_CONFIGS[pu.type].color, 80);
+        this.particleSystem.spawn('powerUpPickup', pu.position.x, pu.position.y, 10, 80);
         this.powerUps.splice(i, 1);
       }
     }
@@ -847,20 +800,17 @@ export class Game {
   }
 
   private updateParticles(dt: number): void {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.lifetime += dt;
+    this.particleSystem.update(dt);
+  }
 
-      if (p.lifetime >= p.maxLifetime) {
-        this.particlePool.release(p);
-        this.particles.splice(i, 1);
-        continue;
-      }
-
-      p.position.x += p.velocity.x * dt;
-      p.position.y += p.velocity.y * dt;
-      p.velocity.x *= 0.95;
-      p.velocity.y *= 0.95;
+  /** Spawn ambient dust particles for atmosphere. */
+  private spawnAmbientDust(): void {
+    if (Math.random() < 0.05) {
+      this.particleSystem.spawn('ambientDust',
+        Math.random() * this.config.canvasWidth,
+        Math.random() * this.config.canvasHeight,
+        1, 5
+      );
     }
   }
 
@@ -883,12 +833,12 @@ export class Game {
         if (dist < bot.size.width / 2 + 3) {
           // Hit!
           botState.health -= bullet.damage;
-          this.spawnParticles(bullet.position.x, bullet.position.y, 5, '#ff4444', 60);
+          this.particleSystem.spawn('botHit', bullet.position.x, bullet.position.y, 5, 60);
 
           if (botState.health <= 0) {
             // Bot destroyed
             this.state.score += 100;
-            this.spawnParticles(bot.position.x, bot.position.y, 15, '#ff8800', 120);
+            this.particleSystem.spawn('deathExplosion', bot.position.x, bot.position.y, 20, 150);
             this.bulletPool.release(bullet);
             this.bullets.splice(bi, 1);
             this.bots.splice(bi2, 1);
@@ -916,10 +866,10 @@ export class Game {
       if (dist < this.player.size.width / 2 + 3) {
         if (this.playerState.shieldActive) {
           // Shield absorbs hit
-          this.spawnParticles(bullet.position.x, bullet.position.y, 5, '#00ff00', 60);
+          this.particleSystem.spawn('shieldBounce', bullet.position.x, bullet.position.y, 6, 60);
         } else {
           this.playerState.health -= bullet.damage;
-          this.spawnParticles(bullet.position.x, bullet.position.y, 5, '#ff0000', 60);
+          this.particleSystem.spawn('playerHit', bullet.position.x, bullet.position.y, 8, 70);
 
           if (this.playerState.health <= 0) {
             this.gameOver();
@@ -935,6 +885,9 @@ export class Game {
   private gameOver(): void {
     this.state.running = false;
     this.mode = 'gameover';
+
+    // Death explosion at player position
+    this.particleSystem.spawn('deathExplosion', this.player.position.x, this.player.position.y, 30, 200);
 
     // Save high score
     if (this.state.score > this.highScore) {
@@ -1033,14 +986,21 @@ export class Game {
       );
     }
 
-    // Particles
-    for (const p of this.particles) {
-      const alpha = 1 - (p.lifetime / p.maxLifetime);
-      this.renderer.drawCircle(
-        p.position.x, p.position.y,
-        p.particleSize * alpha,
-        p.color + Math.floor(alpha * 255).toString(16).padStart(2, '0')
-      );
+    // Particles (batched by color for performance)
+    const activeParticles = this.particleSystem.getActive();
+    if (activeParticles.length > 0) {
+      const renderData: { x: number; y: number; size: number; color: string; alpha: number }[] = [];
+      for (const p of activeParticles) {
+        const alpha = 1 - (p.lifetime / p.maxLifetime);
+        renderData.push({
+          x: p.x,
+          y: p.y,
+          size: p.size * alpha,
+          color: p.color,
+          alpha,
+        });
+      }
+      this.renderer.drawParticlesIndividual(renderData);
     }
 
     // HUD
@@ -1197,7 +1157,7 @@ export class Game {
   }
 
   getParticleCount(): number {
-    return this.particles.length;
+    return this.particleSystem.size();
   }
 
   getPowerUpCount(): number {

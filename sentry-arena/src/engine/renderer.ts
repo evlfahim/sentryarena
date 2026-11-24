@@ -150,6 +150,51 @@ export class CanvasRenderer {
     this.drawCircle(x, y, 3, color);
   }
 
+  /**
+   * Batch-draw particles using a single path for performance.
+   * Particles are drawn with alpha based on their lifetime ratio.
+   */
+  drawParticlesBatch(particles: { x: number; y: number; size: number; color: string; alpha: number }[]): void {
+    if (particles.length === 0) return;
+
+    // Group by color for fewer state changes
+    const byColor = new Map<string, { x: number; y: number; size: number }[]>();
+
+    for (const p of particles) {
+      const key = p.color;
+      let group = byColor.get(key);
+      if (!group) {
+        group = [];
+        byColor.set(key, group);
+      }
+      group.push({ x: p.x, y: p.y, size: p.size });
+    }
+
+    for (const [color, group] of byColor) {
+      this.ctx.fillStyle = color;
+      this.ctx.beginPath();
+      for (const p of group) {
+        this.ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      }
+      this.ctx.fill();
+    }
+  }
+
+  /**
+   * Draw particles individually (fallback for per-particle alpha).
+   * Each particle gets its own draw call with computed alpha.
+   */
+  drawParticlesIndividual(particles: { x: number; y: number; size: number; color: string; alpha: number }[]): void {
+    for (const p of particles) {
+      this.ctx.globalAlpha = p.alpha;
+      this.ctx.fillStyle = p.color;
+      this.ctx.beginPath();
+      this.ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      this.ctx.fill();
+    }
+    this.ctx.globalAlpha = 1;
+  }
+
   /** Draw a power-up. */
   drawPowerUp(x: number, y: number, color: string, label: string, lifetime: number, maxLifetime: number): void {
     const pulse = 1 + Math.sin(Date.now() / 200) * 0.15;
