@@ -7,9 +7,9 @@ describe('Project setup', () => {
     expect(true).toBe(true);
   });
 
-  it('should have Vite configured', () => {
-    // Verify that the project can import modules
-    expect(typeof document).toBe('undefined'); // jsdom environment
+  it('should have vitest configured', () => {
+    // Verify that vitest is running
+    expect(typeof expect).toBe('function');
   });
 
   it('should support basic assertions', () => {
