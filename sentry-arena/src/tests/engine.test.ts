@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ObjectPool } from '../engine/pool.js';
 import { DEFAULT_CONFIG } from '../engine/game.js';
 
