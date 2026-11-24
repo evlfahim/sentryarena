@@ -12,7 +12,8 @@
     "test:ai": "vitest run src/tests/botAI.test.ts",
     "test:scores": "vitest run src/tests/highScores.test.ts",
     "test:editor": "vitest run src/tests/editorLogic.test.ts",
-    "test:perf": "vitest run src/tests/particles.test.ts"
+    "test:perf": "vitest run src/tests/particles.test.ts",
+    "test:ui": "vitest run src/tests/ui.test.ts"
   },
   "devDependencies": {
     "jsdom": "^31.0.1",

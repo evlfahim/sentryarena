@@ -122,10 +122,13 @@ export class Game {
   private particleSystem: ParticleSystem;
 
   // Game mode
-  private mode: 'menu' | 'levelSelector' | 'playing' | 'gameover' | 'editor';
+  private mode: 'menu' | 'levelSelector' | 'playing' | 'gameover' | 'editor' | 'pause' | 'settings';
   private powerUpTimer: number;
   private highScore: number;
   private editorMode: 'place' | 'erase' | 'setPlayer' | 'setEnemy' = 'place';
+  private kills: number = 0;
+  private shotsFired: number = 0;
+  private shotsHit: number = 0;
 
   // Level selector
   private levelSelectorIndex: number = 0;
@@ -219,6 +222,9 @@ export class Game {
     this.state.time = 0;
     this.state.lastFrameTime = performance.now();
     this.powerUpTimer = 0;
+    this.kills = 0;
+    this.shotsFired = 0;
+    this.shotsHit = 0;
 
     // Reset player
     this.player.position = { x: 64, y: 64 };
@@ -398,7 +404,22 @@ export class Game {
       return;
     }
 
+    if (this.mode === 'pause') {
+      this.updatePause(dt);
+      return;
+    }
+
+    if (this.mode === 'settings') {
+      this.updateSettings(dt);
+      return;
+    }
+
     // Playing mode
+    if (this.state.paused) {
+      this.updatePause(dt);
+      return;
+    }
+
     this.updatePlayer(dt);
     this.updateBullets(dt);
     this.updateBots(dt);
@@ -415,6 +436,74 @@ export class Game {
     }
     if (input.keys.has('e')) {
       this.mode = 'editor';
+      this.input.reset();
+    }
+    if (input.keys.has('s') && !input.keys.has('arrowdown')) {
+      this.mode = 'settings';
+      this.input.reset();
+    }
+  }
+
+  private updateSettings(_dt: number): void {
+    const input = this.input.getState();
+
+    // Adjust bot count
+    if (input.keys.has('=')) {
+      this.config.botCount = Math.min(20, this.config.botCount + 1);
+      this.input.reset();
+    }
+    if (input.keys.has('-')) {
+      this.config.botCount = Math.max(1, this.config.botCount - 1);
+      this.input.reset();
+    }
+
+    // Adjust difficulty
+    if (input.keys.has(']')) {
+      this.config.botDifficulty = Math.min(1, this.config.botDifficulty + 0.1);
+      this.input.reset();
+    }
+    if (input.keys.has('[')) {
+      this.config.botDifficulty = Math.max(0, this.config.botDifficulty - 0.1);
+      this.input.reset();
+    }
+
+    // Adjust player speed
+    if (input.keys.has('PageUp')) {
+      this.config.playerSpeed = Math.min(500, this.config.playerSpeed + 25);
+      this.input.reset();
+    }
+    if (input.keys.has('PageDown')) {
+      this.config.playerSpeed = Math.max(50, this.config.playerSpeed - 25);
+      this.input.reset();
+    }
+
+    // Apply and close
+    if (input.keys.has('enter') || input.keys.has(' ')) {
+      this.mode = 'menu';
+      this.input.reset();
+    }
+
+    // Cancel
+    if (input.keys.has('escape')) {
+      this.mode = 'menu';
+      this.input.reset();
+    }
+  }
+
+  private updatePause(_dt: number): void {
+    const input = this.input.getState();
+    if (input.keys.has('escape')) {
+      this.mode = 'playing';
+      this.input.reset();
+    }
+    if (input.keys.has('r')) {
+      this.mode = 'playing';
+      this.state.paused = false;
+      this.state.lastFrameTime = performance.now();
+      this.input.reset();
+    }
+    if (input.keys.has('m')) {
+      this.mode = 'menu';
       this.input.reset();
     }
   }
@@ -461,6 +550,10 @@ export class Game {
     if (input.keys.has('enter') || input.keys.has(' ')) {
       this.start();
     }
+    if (input.keys.has('escape')) {
+      this.mode = 'menu';
+      this.input.reset();
+    }
   }
 
   private updateEditor(_dt: number): void {
@@ -503,6 +596,14 @@ export class Game {
   private updatePlayer(dt: number): void {
     const input = this.input.getState();
     const mousePos = this.input.getMousePosition(this.canvas);
+
+    // Pause toggle
+    if (input.keys.has('escape')) {
+      this.state.paused = true;
+      this.mode = 'pause';
+      this.input.reset();
+      return;
+    }
 
     // Calculate movement direction
     let dx = 0;
@@ -563,6 +664,7 @@ export class Game {
               'player',
               this.playerState.damage
             );
+            this.shotsFired++;
           }
           this.particleSystem.spawn('muzzleFlash', this.player.position.x, this.player.position.y, 5, 40);
         } else {
@@ -572,6 +674,7 @@ export class Game {
             'player',
             this.playerState.damage
           );
+          this.shotsFired++;
           this.particleSystem.spawn('muzzleFlash', this.player.position.x, this.player.position.y, 3, 40);
         }
       }
@@ -832,12 +935,14 @@ export class Game {
 
         if (dist < bot.size.width / 2 + 3) {
           // Hit!
+          this.shotsHit++;
           botState.health -= bullet.damage;
           this.particleSystem.spawn('botHit', bullet.position.x, bullet.position.y, 5, 60);
 
           if (botState.health <= 0) {
             // Bot destroyed
             this.state.score += 100;
+            this.kills++;
             this.particleSystem.spawn('deathExplosion', bot.position.x, bot.position.y, 20, 150);
             this.bulletPool.release(bullet);
             this.bullets.splice(bi, 1);
@@ -896,6 +1001,32 @@ export class Game {
     }
   }
 
+  /** Calculate accuracy percentage. */
+  private getAccuracy(): number {
+    if (this.shotsFired === 0) return 0;
+    return (this.shotsHit / this.shotsFired) * 100;
+  }
+
+  /** Get active power-up indicators for HUD. */
+  private getActivePowerUps(): { label: string; color: string; timer: number }[] {
+    const result: { label: string; color: string; timer: number }[] = [];
+    if (this.playerState.speedBoostTimer > 0) {
+      result.push({ label: 'SPD', color: '#00ffff', timer: this.playerState.speedBoostTimer });
+    }
+    if (this.playerState.shieldActive) {
+      result.push({ label: 'SHD', color: '#00ff00', timer: this.playerState.shieldTimer });
+    }
+    if (this.playerState.multiShotActive) {
+      result.push({ label: 'MST', color: '#ffff00', timer: this.playerState.multiShotTimer });
+    }
+    return result;
+  }
+
+  /** Get all bot positions and colors for minimap. */
+  private getBotPositions(): { x: number; y: number; color: string }[] {
+    return this.bots.map(b => ({ x: b.position.x, y: b.position.y, color: '#ff4444' }));
+  }
+
   // ─── Render ──────────────────────────────────────────────────────────────
 
   render(): void {
@@ -914,12 +1045,27 @@ export class Game {
       return;
     }
 
+    if (this.mode === 'pause') {
+      this.renderPlaying();
+      this.renderer.drawPauseOverlay();
+      return;
+    }
+
+    if (this.mode === 'settings') {
+      this.renderSettings();
+      return;
+    }
+
     if (this.mode === 'editor') {
       this.renderEditor();
       return;
     }
 
     // Playing mode
+    this.renderPlaying();
+  }
+
+  private renderPlaying(): void {
     this.renderer.clear('#0a0a0a');
 
     // Grid
@@ -986,7 +1132,7 @@ export class Game {
       );
     }
 
-    // Particles (batched by color for performance)
+    // Particles (individual with alpha for smooth fade)
     const activeParticles = this.particleSystem.getActive();
     if (activeParticles.length > 0) {
       const renderData: { x: number; y: number; size: number; color: string; alpha: number }[] = [];
@@ -1003,34 +1149,35 @@ export class Game {
       this.renderer.drawParticlesIndividual(renderData);
     }
 
-    // HUD
+    // Enhanced HUD
+    const activePowerUps = this.getActivePowerUps();
     this.renderer.drawHUD(
       this.state.score,
       this.playerState.health,
       this.playerState.maxHealth,
-      this.state.time
+      this.state.time,
+      this.kills,
+      activePowerUps
     );
 
-    // Active power-up indicators
-    let indicatorY = 80;
-    if (this.playerState.speedBoostTimer > 0) {
-      this.renderer.drawTextLeft(`SPD: ${this.playerState.speedBoostTimer.toFixed(1)}s`, 10, indicatorY, '#00ffff', 12);
-      indicatorY += 16;
-    }
-    if (this.playerState.shieldActive) {
-      this.renderer.drawTextLeft(`SHD: ${this.playerState.shieldTimer.toFixed(1)}s`, 10, indicatorY, '#00ff00', 12);
-      indicatorY += 16;
-    }
-    if (this.playerState.multiShotActive) {
-      this.renderer.drawTextLeft(`MST: ${this.playerState.multiShotTimer.toFixed(1)}s`, 10, indicatorY, '#ffff00', 12);
-    }
+    // Minimap
+    const botPositions = this.getBotPositions();
+    this.renderer.drawMinimap(
+      this.config.canvasWidth - 170,
+      this.config.canvasHeight - 130,
+      160, 120,
+      botPositions,
+      this.walls,
+      this.player.position
+    );
   }
 
   private renderMenu(): void {
     this.renderer.drawMenu(
       'SENTRY ARENA',
       'A top-down arena shooter',
-      ['Press ENTER or SPACE to start', 'Press E to open Editor']
+      ['Press ENTER or SPACE to start', 'Press E to open Editor'],
+      this.highScore
     );
   }
 
@@ -1044,8 +1191,21 @@ export class Game {
   }
 
   private renderGameOver(): void {
-    const scores = this.getHighScoresList(10);
-    this.renderer.drawHighScores(scores, this.state.score);
+    this.renderer.drawGameOver(
+      this.state.score,
+      this.highScore,
+      this.state.time,
+      this.kills,
+      this.getAccuracy()
+    );
+  }
+
+  private renderSettings(): void {
+    this.renderer.drawSettings(
+      this.config.botCount,
+      this.config.botDifficulty,
+      this.config.playerSpeed
+    );
   }
 
   private renderEditor(): void {

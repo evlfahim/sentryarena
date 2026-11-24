@@ -211,47 +211,108 @@ export class CanvasRenderer {
     }
   }
 
-  /** Draw HUD elements. */
-  drawHUD(score: number, health: number, maxHealth: number, time: number): void {
-    // Score
-    this.drawTextLeft(`Score: ${score}`, 10, 20, '#ffffff', 18);
-
-    // Time
-    this.drawTextLeft(`Time: ${Math.floor(time)}s`, 10, 45, '#aaaaaa', 14);
-
-    // Health bar
-    this.drawHealthBar(10, 60, 200, health, maxHealth, '#00ff00', '#333333');
-    this.drawTextLeft(`HP: ${health}/${maxHealth}`, 215, 63, '#ffffff', 12);
-  }
-
-  /** Draw a menu screen. */
-  drawMenu(title: string, subtitle: string, options: string[]): void {
-    // Background
+  /** Draw an animated background with subtle grid and stars. */
+  drawAnimatedBackground(time: number = 0): void {
     this.clear('#0a0a0a');
 
-    // Title
-    this.drawText(title, this.width / 2, this.height / 3, '#00ffff', 48);
+    // Subtle grid
+    this.ctx.strokeStyle = '#1a1a2e';
+    this.ctx.lineWidth = 0.5;
+    const gridSize = 40;
+    const offsetX = (time * 10) % gridSize;
+    const offsetY = (time * 5) % gridSize;
+
+    for (let x = -gridSize + offsetX; x <= this.width + gridSize; x += gridSize) {
+      this.ctx.beginPath();
+      this.ctx.moveTo(x, 0);
+      this.ctx.lineTo(x, this.height);
+      this.ctx.stroke();
+    }
+    for (let y = -gridSize + offsetY; y <= this.height + gridSize; y += gridSize) {
+      this.ctx.beginPath();
+      this.ctx.moveTo(0, y);
+      this.ctx.lineTo(this.width, y);
+      this.ctx.stroke();
+    }
+
+    // Floating stars
+    this.ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 50; i++) {
+      const sx = ((i * 137.5 + time * (10 + i * 2)) % (this.width + 20)) - 10;
+      const sy = ((i * 251.3 + time * (5 + i * 0.5)) % (this.height + 20)) - 10;
+      const brightness = 0.2 + 0.3 * Math.sin(time * 2 + i);
+      this.ctx.globalAlpha = brightness;
+      this.ctx.fillRect(sx, sy, 2, 2);
+    }
+    this.ctx.globalAlpha = 1;
+  }
+
+  /** Draw a glowing title with shadow. */
+  drawGlowingTitle(text: string, x: number, y: number, color: string, fontSize: number): void {
+    // Outer glow
+    this.ctx.shadowColor = color;
+    this.ctx.shadowBlur = 30;
+    this.ctx.fillStyle = color;
+    this.ctx.font = `bold ${fontSize}px Arial`;
+    this.ctx.textAlign = 'center';
+    this.ctx.textBaseline = 'middle';
+    this.ctx.fillText(text, x, y);
+
+    // Inner bright core
+    this.ctx.shadowBlur = 0;
+    this.ctx.fillStyle = '#ffffff';
+    this.ctx.globalAlpha = 0.3;
+    this.ctx.fillText(text, x, y);
+    this.ctx.globalAlpha = 1;
+  }
+
+  /** Draw a menu screen with animated background. */
+  drawMenu(title: string, subtitle: string, options: string[], highScore: number = 0): void {
+    this.drawAnimatedBackground();
+
+    // Decorative line above title
+    this.ctx.strokeStyle = '#00ffff30';
+    this.ctx.lineWidth = 1;
+    this.ctx.beginPath();
+    this.ctx.moveTo(this.width / 2 - 150, this.height / 3 - 50);
+    this.ctx.lineTo(this.width / 2 + 150, this.height / 3 - 50);
+    this.ctx.stroke();
+
+    // Title with glow
+    this.drawGlowingTitle(title, this.width / 2, this.height / 3, '#00ffff', 52);
 
     // Subtitle
-    this.drawText(subtitle, this.width / 2, this.height / 3 + 50, '#aaaaaa', 18);
+    this.drawText(subtitle, this.width / 2, this.height / 3 + 50, '#aaaaaa', 16);
 
-    // Options
+    // High score display
+    if (highScore > 0) {
+      this.drawText(`Best Score: ${highScore}`, this.width / 2, this.height / 3 + 85, '#ffff00', 14);
+    }
+
+    // Decorative line below subtitle
+    this.ctx.strokeStyle = '#00ffff30';
+    this.ctx.lineWidth = 1;
+    this.ctx.beginPath();
+    this.ctx.moveTo(this.width / 2 - 120, this.height / 3 + 105);
+    this.ctx.lineTo(this.width / 2 + 120, this.height / 3 + 105);
+    this.ctx.stroke();
+
+    // Options with animated cursor
     options.forEach((option, index) => {
-      const y = this.height / 2 + index * 50;
+      const y = this.height / 2 + 20 + index * 50;
+      const pulse = 1 + Math.sin(Date.now() / 300 + index) * 0.05;
       const color = index === 0 ? '#00ffff' : '#888888';
-      this.drawText(option, this.width / 2, y, color, 24);
+
+      // Cursor arrow
+      if (index === 0) {
+        this.drawTextLeft('►', this.width / 2 - 60, y, '#00ffff', 20);
+      }
+
+      this.drawText(option, this.width / 2 + 20, y, color, 20 * pulse);
     });
-  }
 
-  /** Draw game over screen. */
-  drawGameOver(score: number, highScore: number, time: number): void {
-    this.clear('#0a0a0a');
-
-    this.drawText('GAME OVER', this.width / 2, this.height / 3, '#ff4444', 48);
-    this.drawText(`Score: ${score}`, this.width / 2, this.height / 2 - 30, '#ffffff', 24);
-    this.drawText(`High Score: ${highScore}`, this.width / 2, this.height / 2, '#ffff00', 20);
-    this.drawText(`Time: ${Math.floor(time)}s`, this.width / 2, this.height / 2 + 30, '#aaaaaa', 18);
-    this.drawText('Press SPACE to restart', this.width / 2, this.height / 2 + 80, '#00ffff', 16);
+    // Footer hint
+    this.drawText('v1.0 — WASD Move | Mouse Aim & Shoot | ESC Pause', this.width / 2, this.height - 30, '#444466', 11);
   }
 
   /** Draw the high scores leaderboard. */
@@ -278,9 +339,238 @@ export class CanvasRenderer {
     this.drawText('Press SPACE to restart', this.width / 2, this.height - 40, '#00ffff', 16);
   }
 
-  /** Draw a minimap. */
-  drawMinimap(x: number, y: number, width: number, height: number, entities: Vec2[], walls: Rect[], playerPos: Vec2, scale: number = 0.2): void {
-    this.drawRect(x, y, width, height, '#00000080');
+  // ─── Polished UI rendering ───────────────────────────────────────────
+
+  /** Draw a game over screen with stats and leaderboard. */
+  drawGameOver(score: number, highScore: number, time: number, kills: number, accuracy: number): void {
+    this.drawAnimatedBackground();
+
+    // Red vignette
+    const gradient = this.ctx.createRadialGradient(
+      this.width / 2, this.height / 2, 0,
+      this.width / 2, this.height / 2, this.width * 0.7
+    );
+    gradient.addColorStop(0, 'transparent');
+    gradient.addColorStop(1, '#ff000020');
+    this.ctx.fillStyle = gradient;
+    this.ctx.fillRect(0, 0, this.width, this.height);
+
+    // Title
+    this.drawGlowingTitle('GAME OVER', this.width / 2, this.height / 3, '#ff4444', 52);
+
+    // Stats box
+    const boxX = this.width / 2 - 160;
+    const boxY = this.height / 3 + 50;
+    const boxW = 320;
+    const boxH = 160;
+
+    this.ctx.fillStyle = '#00000080';
+    this.ctx.fillRect(boxX, boxY, boxW, boxH);
+    this.ctx.strokeStyle = '#ff444440';
+    this.ctx.lineWidth = 1;
+    this.ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+    // Score
+    this.drawTextLeft('Score', boxX + 20, boxY + 25, '#aaaaaa', 14);
+    this.drawTextLeft(`${score}`, boxX + boxW - 20, boxY + 25, '#ffffff', 20);
+
+    // High Score
+    this.drawTextLeft('High Score', boxX + 20, boxY + 55, '#aaaaaa', 14);
+    this.drawTextLeft(`${highScore}`, boxX + boxW - 20, boxY + 55, '#ffff00', 20);
+
+    // Time
+    this.drawTextLeft('Time', boxX + 20, boxY + 85, '#aaaaaa', 14);
+    this.drawTextLeft(`${Math.floor(time)}s`, boxX + boxW - 20, boxY + 85, '#ffffff', 20);
+
+    // Kills
+    this.drawTextLeft('Kills', boxX + 20, boxY + 115, '#aaaaaa', 14);
+    this.drawTextLeft(`${kills}`, boxX + boxW - 20, boxY + 115, '#ff4444', 20);
+
+    // Accuracy
+    this.drawTextLeft('Accuracy', boxX + 20, boxY + 145, '#aaaaaa', 14);
+    this.drawTextLeft(`${accuracy.toFixed(1)}%`, boxX + boxW - 20, boxY + 145, '#00ffff', 20);
+
+    // New high score banner
+    if (score >= highScore && score > 0) {
+      const bannerY = boxY + boxH + 20;
+      this.drawText('★ NEW HIGH SCORE ★', this.width / 2, bannerY, '#ffff00', 22);
+    }
+
+    // Restart prompt
+    const pulse = 1 + Math.sin(Date.now() / 400) * 0.1;
+    this.drawText('Press SPACE or ENTER to restart', this.width / 2, this.height - 50, '#00ffff', 16 * pulse);
+    this.drawText('Press ESC for menu', this.width / 2, this.height - 25, '#666688', 13);
+  }
+
+  /** Draw a pause overlay. */
+  drawPauseOverlay(): void {
+    // Dim background
+    this.ctx.fillStyle = '#000000aa';
+    this.ctx.fillRect(0, 0, this.width, this.height);
+
+    // Pause box
+    const boxX = this.width / 2 - 150;
+    const boxY = this.height / 2 - 120;
+    const boxW = 300;
+    const boxH = 240;
+
+    this.ctx.fillStyle = '#0a0a0a';
+    this.ctx.fillRect(boxX, boxY, boxW, boxH);
+    this.ctx.strokeStyle = '#00ffff40';
+    this.ctx.lineWidth = 2;
+    this.ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+    // Title
+    this.drawText('PAUSED', this.width / 2, boxY + 40, '#00ffff', 32);
+
+    // Options
+    const options = ['Press ESC to Resume', 'Press R to Restart', 'Press M to Main Menu'];
+    options.forEach((opt, i) => {
+      this.drawText(opt, this.width / 2, boxY + 100 + i * 40, '#cccccc', 16);
+    });
+  }
+
+  /** Draw a settings screen. */
+  drawSettings(
+    botCount: number,
+    botDifficulty: number,
+    playerSpeed: number
+  ): void {
+    this.drawAnimatedBackground();
+
+    // Title
+    this.drawText('SETTINGS', this.width / 2, 60, '#00ffff', 36);
+    this.drawText('Configure your game', this.width / 2, 95, '#aaaaaa', 16);
+
+    // Settings box
+    const boxX = this.width / 2 - 200;
+    const boxY = 130;
+    const boxW = 400;
+    const boxH = 300;
+
+    this.ctx.fillStyle = '#000000cc';
+    this.ctx.fillRect(boxX, boxY, boxW, boxH);
+    this.ctx.strokeStyle = '#00ffff30';
+    this.ctx.lineWidth = 1;
+    this.ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+    // Bot Count
+    this.drawTextLeft('Bot Count', boxX + 20, boxY + 30, '#cccccc', 14);
+    this.drawText(`[${botCount}]`, boxX + boxW - 20, boxY + 30, '#00ffff', 14);
+    this.drawTextLeft('[+] Increase  [-] Decrease', boxX + 20, boxY + 50, '#666688', 11);
+
+    // Bot Difficulty
+    this.drawTextLeft('Bot Difficulty', boxX + 20, boxY + 90, '#cccccc', 14);
+    const diffLabels = ['Easy', 'Normal', 'Hard', 'Insane'];
+    const diffIdx = Math.min(3, Math.floor(botDifficulty * 4));
+    this.drawText(diffLabels[diffIdx], boxX + boxW - 20, boxY + 90, '#ff4444', 14);
+    this.drawTextLeft('[+] Increase  [-] Decrease', boxX + 20, boxY + 110, '#666688', 11);
+
+    // Player Speed
+    this.drawTextLeft('Player Speed', boxX + 20, boxY + 150, '#cccccc', 14);
+    this.drawText(`${playerSpeed}`, boxX + boxW - 20, boxY + 150, '#00ffff', 14);
+    this.drawTextLeft('[+] Increase  [-] Decrease', boxX + 20, boxY + 170, '#666688', 11);
+
+    // Divider
+    this.ctx.strokeStyle = '#333355';
+    this.ctx.lineWidth = 1;
+    this.ctx.beginPath();
+    this.ctx.moveTo(boxX + 20, boxY + 200);
+    this.ctx.lineTo(boxX + boxW - 20, boxY + 200);
+    this.ctx.stroke();
+
+    // Buttons
+    this.drawText('[ENTER] Apply & Close', boxX + boxW / 2, boxY + 230, '#00ffff', 14);
+    this.drawText('[ESC] Cancel', boxX + boxW / 2, boxY + 260, '#888888', 14);
+  }
+
+  /** Draw an enhanced HUD with more info. */
+  drawHUD(
+    score: number,
+    health: number,
+    maxHealth: number,
+    time: number,
+    kills: number,
+    activePowerUps: { label: string; color: string; timer: number }[]
+  ): void {
+    // Score panel (top-left)
+    const panelBg = '#00000080';
+    this.ctx.fillStyle = panelBg;
+    this.ctx.fillRect(8, 8, 180, 80);
+    this.ctx.strokeStyle = '#ffffff20';
+    this.ctx.lineWidth = 1;
+    this.ctx.strokeRect(8, 8, 180, 80);
+
+    // Score
+    this.drawTextLeft(`Score`, 16, 22, '#aaaaaa', 11);
+    this.drawTextLeft(`${score}`, 16, 42, '#ffffff', 20);
+
+    // Kills
+    this.drawTextLeft(`Kills`, 16, 62, '#aaaaaa', 11);
+    this.drawTextLeft(`${kills}`, 16, 78, '#ff4444', 16);
+
+    // Time panel (top-center)
+    this.ctx.fillStyle = panelBg;
+    this.ctx.fillRect(this.width / 2 - 60, 8, 120, 35);
+    this.ctx.strokeStyle = '#ffffff20';
+    this.ctx.strokeRect(this.width / 2 - 60, 8, 120, 35);
+    this.drawTextLeft(`Time: ${Math.floor(time)}s`, this.width / 2, 26, '#aaaaaa', 14);
+
+    // Health bar (top-right)
+    const hpX = this.width - 210;
+    const hpY = 10;
+    this.ctx.fillStyle = panelBg;
+    this.ctx.fillRect(hpX - 5, hpY - 2, 215, 30);
+    this.ctx.strokeStyle = '#ffffff20';
+    this.ctx.strokeRect(hpX - 5, hpY - 2, 215, 30);
+
+    this.drawTextLeft(`HP`, hpX, hpY + 6, '#aaaaaa', 11);
+    this.drawHealthBar(hpX + 25, hpY + 2, 150, health, maxHealth, '#00ff00', '#333333');
+    this.drawTextLeft(`${health}/${maxHealth}`, hpX + 180, hpY + 6, '#ffffff', 11);
+
+    // Active power-up indicators (below health bar)
+    let indicatorY = hpY + 38;
+    for (const pu of activePowerUps) {
+      this.ctx.fillStyle = panelBg;
+      this.ctx.fillRect(hpX - 5, indicatorY - 2, 215, 22);
+      this.ctx.strokeStyle = pu.color + '40';
+      this.ctx.strokeRect(hpX - 5, indicatorY - 2, 215, 22);
+
+      // Timer bar
+      const barWidth = 150;
+      this.ctx.fillStyle = '#333333';
+      this.ctx.fillRect(hpX + 25, indicatorY + 2, barWidth, 8);
+      this.ctx.fillStyle = pu.color;
+      this.ctx.fillRect(hpX + 25, indicatorY + 2, barWidth * Math.min(1, pu.timer / 10), 8);
+
+      this.drawTextLeft(pu.label, hpX + 25, indicatorY + 14, pu.color, 10);
+      this.drawTextLeft(`${pu.timer.toFixed(1)}s`, hpX + 180, indicatorY + 14, '#ffffff', 10);
+
+      indicatorY += 24;
+    }
+
+    // Minimap (bottom-right)
+    const mmX = this.width - 170;
+    const mmY = this.height - 130;
+    const mmW = 160;
+    const mmH = 120;
+    this.ctx.fillStyle = '#000000aa';
+    this.ctx.fillRect(mmX, mmY, mmW, mmH);
+    this.ctx.strokeStyle = '#444444';
+    this.ctx.lineWidth = 1;
+    this.ctx.strokeRect(mmX, mmY, mmW, mmH);
+    this.drawTextLeft('MAP', mmX + 5, mmY + 10, '#666688', 9);
+  }
+
+  /** Draw a minimap with entities. */
+  drawMinimap(
+    x: number, y: number, width: number, height: number,
+    entities: { x: number; y: number; color: string }[],
+    walls: Rect[],
+    playerPos: Vec2,
+    scale: number = 0.2
+  ): void {
+    this.drawRect(x, y, width, height, '#000000aa');
     this.drawRectOutline(x, y, width, height, '#444444', 1);
 
     // Draw walls
@@ -300,7 +590,7 @@ export class CanvasRenderer {
         x + entity.x * scale,
         y + entity.y * scale,
         2,
-        '#ff0000'
+        entity.color
       );
     }
 
@@ -311,22 +601,6 @@ export class CanvasRenderer {
       3,
       '#00ff00'
     );
-  }
-
-  /** Draw a loading screen. */
-  drawLoading(progress: number, message: string): void {
-    this.clear('#0a0a0a');
-    this.drawText(message, this.width / 2, this.height / 2 - 20, '#ffffff', 24);
-
-    // Progress bar
-    const barWidth = 300;
-    const barHeight = 20;
-    const barX = this.width / 2 - barWidth / 2;
-    const barY = this.height / 2 + 20;
-
-    this.drawRect(barX, barY, barWidth, barHeight, '#333333');
-    this.drawRect(barX, barY, barWidth * progress, barHeight, '#00ffff');
-    this.drawRectOutline(barX, barY, barWidth, barHeight, '#00ffff', 1);
   }
 
   // ─── Editor rendering ──────────────────────────────────────────────────
