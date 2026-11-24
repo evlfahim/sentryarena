@@ -26,7 +26,7 @@ TypeScript, Vite, Canvas API, LocalStorage
 - [x] 1. Initialize project with Vite and TypeScript, install dependencies, and run initial build and test to verify environment. Command: `npm create vite@latest sentry-arena -- --template vanilla-ts && cd sentry-arena && npm install && npm run build && npm run test`
 - [x] 2. Implement core game loop, input manager, and canvas renderer; verify compilation. Command: `npm run build`
 - [x] 3. Add player movement with WASD, mouse aiming, and wall collision; verify with test script. Command: `npm run test:movement`
-- [ ] 4. Implement bullet physics, enemy spawning, and damage system; verify compilation. Command: `npm run build`
+- [x] 4. Implement bullet physics, enemy spawning, and damage system; verify compilation. Command: `npm run build`
 - [ ] 5. Create bot AI with chase and shoot behaviors; verify with test script. Command: `npm run test:ai`
 - [ ] 6. Add power-up types, random spawning, and effect application; verify compilation. Command: `npm run build`
 - [ ] 7. Implement local high scores using localStorage and UI display; verify with test script. Command: `npm run test:scores`
